@@ -1,6 +1,9 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
-import Layout, { navItems } from "./Layout";
-import Home from "./pages/Home";
+import Bans from "./cubiq/Bans";
+import Home from "./cubiq/Home";
+import Layout, { B } from "./cubiq/Layout";
+import Rules from "./cubiq/Rules";
+import Landing from "./playmn/Landing";
 
 function Placeholder() {
   return (
@@ -14,10 +17,11 @@ export default function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<Layout />}>
-          <Route path="/" element={<Home />} />
-          {navItems.slice(1).map((n) => <Route key={n.to} path={n.to} element={<Placeholder />} />)}
-          <Route path="/profile" element={<Placeholder />} />
+        <Route path="/" element={<Landing />} />
+        <Route path={B} element={<Layout />}>
+          <Route index element={<Home />} />
+          <Route path="rules" element={<Rules />} />
+          <Route path="bans" element={<Bans />} />
           <Route path="*" element={<Placeholder />} />
         </Route>
       </Routes>

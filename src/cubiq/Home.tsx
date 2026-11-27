@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { CopyIcon, DiscordIcon, PlayIcon } from "../icons";
-import { copyIp, server } from "../server";
+import { copyIp, server } from "./server";
+import { B } from "./Layout";
 
 const stats = [
   { label: "Players online", value: String(server.online), sub: `of ${server.slots} slots` },
@@ -26,7 +27,7 @@ export default function Home() {
     <div className="content">
       <div className="actions">
         <a href={server.discordUrl} className="btn"><DiscordIcon />Discord</a>
-        <Link to="/join" className="btn btn-primary"><PlayIcon size={14} />Play now</Link>
+        <Link to={B + "/join"} className="btn btn-primary"><PlayIcon size={14} />Play now</Link>
       </div>
 
       <section className="hero">
@@ -68,7 +69,7 @@ export default function Home() {
         <div className="section-head"><h3>Modes</h3><span>One account, one token balance</span></div>
         <div className="modes">
           {modes.map((m) => (
-            <Link to="/join" className="mode" key={m.name}>
+            <Link to={B + "/join"} className="mode" key={m.name}>
               <div className="mode-img">
                 <img className="cover" src={m.img} alt="" aria-hidden="true" style={{ objectPosition: m.pos }} />
                 <span className="badge">{m.live ? <><span className="dot" />{server.online} playing</> : "Coming soon"}</span>

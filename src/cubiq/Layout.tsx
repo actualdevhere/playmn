@@ -1,15 +1,16 @@
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { BansIcon, CopyIcon, DiscordIcon, ForumIcon, HomeIcon, PlayIcon, RulesIcon, SearchIcon, StoreIcon, VoteIcon } from "./icons";
+import { BansIcon, CopyIcon, DiscordIcon, ForumIcon, HomeIcon, PlayIcon, RulesIcon, SearchIcon, StoreIcon, VoteIcon } from "../icons";
 import { copyIp, server } from "./server";
 
+export const B = "/s/cubiq";
 export const navItems = [
-  { to: "/", label: "Home", Icon: HomeIcon },
-  { to: "/forum", label: "Forum", Icon: ForumIcon },
-  { to: "/rules", label: "Rules", Icon: RulesIcon },
-  { to: "/bans", label: "Bans", Icon: BansIcon },
-  { to: "/vote", label: "Votes", Icon: VoteIcon },
-  { to: "/store", label: "Store", Icon: StoreIcon },
-  { to: "/join", label: "Help", Icon: PlayIcon },
+  { to: B, label: "Home", Icon: HomeIcon },
+  { to: B + "/forum", label: "Forum", Icon: ForumIcon },
+  { to: B + "/rules", label: "Rules", Icon: RulesIcon },
+  { to: B + "/bans", label: "Bans", Icon: BansIcon },
+  { to: B + "/vote", label: "Votes", Icon: VoteIcon },
+  { to: B + "/store", label: "Store", Icon: StoreIcon },
+  { to: B + "/join", label: "Help", Icon: PlayIcon },
 ];
 
 export default function Layout() {
@@ -18,7 +19,7 @@ export default function Layout() {
   return (
     <div className="shell">
       <nav aria-label="Main" className="sidebar">
-        <Link to="/" className="brand">
+        <Link to={B} className="brand">
           <img src="/img/logo.png" alt="Cubiq logo" width={28} height={28} />
           {server.name}
         </Link>
@@ -42,7 +43,7 @@ export default function Layout() {
           <h1>{title}</h1>
           <button className="search"><SearchIcon />Search players, pages…<span className="kbd">⌘K</span></button>
           <a href={server.discordUrl} className="btn" style={{ padding: "0 14px" }}><DiscordIcon />Discord</a>
-          <Link to="/profile" aria-label="My profile">
+          <Link to={B + "/profile"} aria-label="My profile">
             <img className="pixel" src="/img/avatar.png" alt="" width={34} height={34} style={{ borderRadius: 4, display: "block" }} />
           </Link>
         </header>
