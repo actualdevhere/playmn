@@ -3,7 +3,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { TierBadge } from "../components/tier-badge";
 import { CONVOS, preview, type Msg } from "../data/messages";
+import { useSession } from "../lib/session";
 import { useStored } from "../lib/store";
+import MessagesLive from "./MessagesLive";
 
 const AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
 const FILTERS = ["All", "Unread", "Requests"] as const;
@@ -29,6 +31,7 @@ export default function PlaymnMessages() {
     setOpenId(id);
     if (!readIds.includes(id)) setReadIds([...readIds, id]);
   };
+  const { user } = useSession();
   const send = () => {
     const text = draft.trim();
     if (!text) return;
@@ -36,6 +39,9 @@ export default function PlaymnMessages() {
     setSentNow(new Set(sentNow).add(convo.id));
     setDraft("");
   };
+
+  // Signed in: real conversations. Signed out: the design's sample conversations as a demo.
+  if (user) return <MessagesLive />;
 
   return (
     <>

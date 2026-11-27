@@ -102,9 +102,26 @@ function Search() {
   );
 }
 
-export function NetworkHeader() {
+/** Unread messages: real ones when signed in (checked every 20s), the demo's otherwise. */
+function useUnreadDms() {
+  const { user } = useSession();
+  const { pathname } = useLocation();
   const [readIds] = useStored<string[]>("dm:read", []);
-  const unreadDms = CONVOS.reduce((n, c) => n + (readIds.includes(c.id) ? 0 : c.unread), 0);
+  const [real, setReal] = useState(0);
+  useEffect(() => {
+    if (!user) return;
+    const load = () => fetch("/api/dm").then((r) => (r.ok ? r.json() : null)).then((d) => d && setReal(d.threads.reduce((n: number, t: { unread: number }) => n + t.unread, 0))).catch(() => {});
+    load();
+    const t = setInterval(load, 20_000);
+    const onUnread = (e: Event) => setReal((e as CustomEvent<number>).detail);
+    window.addEventListener("playmn:dm-unread", onUnread);
+    return () => { clearInterval(t); window.removeEventListener("playmn:dm-unread", onUnread); };
+  }, [user, pathname]);
+  return user ? real : CONVOS.reduce((n, c) => n + (readIds.includes(c.id) ? 0 : c.unread), 0);
+}
+
+export function NetworkHeader() {
+  const unreadDms = useUnreadDms();
   return (
     <header className="pm-header" style={{height: "72px", display: "flex", alignItems: "center", gap: "28px"}}>
       <Link style={{display: "flex"}} to="/network"><img alt="Playmn" src="/blob/110ea224620a157ccbdaa0699f45c570.png" style={{height: "28px", width: "auto", flex: "none", display: "block"}} /></Link>

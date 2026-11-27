@@ -244,6 +244,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ counts: Object.fromEntries(results.map((r) => [r.option, r.n])), mine: mine?.option ?? null });
   }
 
+  // ---------- Direct messages ----------
+  if (path.startsWith("/dm")) {
+    if (!user) return fail(401, "Sign in first.");
+    return dm(req, env, user, path, method, url);
+  }
+
   // ---------- Public server list (servers whose plugin has connected) ----------
   if (path === "/servers" && method === "GET") {
     const { results } = await env.DB.prepare(
@@ -344,6 +350,90 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
 
   return fail(404, "Not found.");
+}
+
+// ---------- Direct messages ----------
+
+async function dm(req: Request, env: Env, user: User, path: string, method: string, url: URL): Promise<Response> {
+  // Conversations with the other person, last message and unread count.
+  if (path === "/dm" && method === "GET") {
+    const { results } = await env.DB.prepare(`
+      SELECT t.id, t.accepted, t.started_by, t.last_at, o.id AS other_id, o.name AS other_name,
+        (SELECT text FROM dm_messages m WHERE m.thread_id = t.id ORDER BY created_at DESC LIMIT 1) AS last_text,
+        (SELECT from_user FROM dm_messages m WHERE m.thread_id = t.id ORDER BY created_at DESC LIMIT 1) AS last_from,
+        (SELECT COUNT(*) FROM dm_messages m WHERE m.thread_id = t.id AND m.from_user != ?1
+           AND m.created_at > COALESCE((SELECT read_at FROM dm_reads r WHERE r.thread_id = t.id AND r.user_id = ?1), 0)) AS unread
+      FROM dm_threads t JOIN users o ON o.id = CASE WHEN t.user_a = ?1 THEN t.user_b ELSE t.user_a END
+      WHERE t.user_a = ?1 OR t.user_b = ?1 ORDER BY t.last_at DESC LIMIT 100`).bind(user.id).all<{
+        id: string; accepted: number; started_by: string; last_at: number; other_id: string; other_name: string;
+        last_text: string | null; last_from: string | null; unread: number }>();
+    return json({ threads: results.map((t) => ({
+      id: t.id, with: t.other_name, lastText: t.last_text ?? "", lastFromMe: t.last_from === user.id, lastAt: t.last_at,
+      unread: t.unread, request: !t.accepted && t.started_by !== user.id,
+    })) });
+  }
+  // Start (or find) a conversation with a player by name.
+  if (path === "/dm" && method === "POST") {
+    const b = await body<{ to?: string; text?: string }>(req);
+    const other = b?.to ? await env.DB.prepare("SELECT id, name FROM users WHERE name = ?").bind(b.to.trim()).first<User>() : null;
+    if (!other) return fail(404, "No Playmn player with that name.");
+    if (other.id === user.id) return fail(400, "That's you.");
+    const [a, z] = [user.id, other.id].sort();
+    let thread = await env.DB.prepare("SELECT id FROM dm_threads WHERE user_a = ? AND user_b = ?").bind(a, z).first<{ id: string }>();
+    if (!thread) {
+      thread = { id: id() };
+      await env.DB.prepare("INSERT INTO dm_threads (id, user_a, user_b, started_by, accepted, last_at, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)")
+        .bind(thread.id, a, z, user.id, now(), now()).run();
+    }
+    if (b?.text?.trim()) await sendDm(env, user, thread.id, b.text);
+    return json({ thread: { id: thread.id, with: other.name } }, 201);
+  }
+  const t = path.match(/^\/dm\/([\w-]+)(\/(messages|read|accept))?$/);
+  if (!t) return fail(404, "Not found.");
+  const thread = await env.DB.prepare("SELECT * FROM dm_threads WHERE id = ? AND (user_a = ? OR user_b = ?)").bind(t[1], user.id, user.id)
+    .first<{ id: string; user_a: string; user_b: string; started_by: string; accepted: number }>();
+  if (!thread) return fail(404, "Conversation not found.");
+  const sub = t[3];
+  if (sub === "messages" && method === "GET") {
+    const since = Number(url.searchParams.get("since") ?? 0) || 0;
+    const { results } = await env.DB.prepare("SELECT id, from_user, text, created_at FROM dm_messages WHERE thread_id = ? AND created_at > ? ORDER BY created_at LIMIT 200")
+      .bind(thread.id, since).all<{ id: string; from_user: string; text: string; created_at: number }>();
+    const otherId = thread.user_a === user.id ? thread.user_b : thread.user_a;
+    const seen = await env.DB.prepare("SELECT read_at FROM dm_reads WHERE thread_id = ? AND user_id = ?").bind(thread.id, otherId).first<{ read_at: number }>();
+    return json({
+      messages: results.map((m) => ({ id: m.id, mine: m.from_user === user.id, text: m.text, at: m.created_at })),
+      otherReadAt: seen?.read_at ?? 0,
+      request: !thread.accepted && thread.started_by !== user.id,
+    });
+  }
+  if (sub === "messages" && method === "POST") {
+    const b = await body<{ text?: string }>(req);
+    if (!b?.text?.trim()) return fail(400, "Write a message first.");
+    // Replying to a request accepts it.
+    if (!thread.accepted && thread.started_by !== user.id) await env.DB.prepare("UPDATE dm_threads SET accepted = 1 WHERE id = ?").bind(thread.id).run();
+    const message = await sendDm(env, user, thread.id, b.text);
+    return json({ message }, 201);
+  }
+  if (sub === "read" && method === "POST") {
+    await env.DB.prepare("INSERT INTO dm_reads (thread_id, user_id, read_at) VALUES (?, ?, ?) ON CONFLICT(thread_id, user_id) DO UPDATE SET read_at = excluded.read_at")
+      .bind(thread.id, user.id, now()).run();
+    return json({ ok: true });
+  }
+  if (sub === "accept" && method === "POST") {
+    await env.DB.prepare("UPDATE dm_threads SET accepted = 1 WHERE id = ?").bind(thread.id).run();
+    return json({ ok: true });
+  }
+  return fail(404, "Not found.");
+}
+
+async function sendDm(env: Env, user: User, threadId: string, text: string) {
+  const message = { id: id(), mine: true, text: text.trim().slice(0, 2000), at: now() };
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO dm_messages (id, thread_id, from_user, text, created_at) VALUES (?, ?, ?, ?, ?)").bind(message.id, threadId, user.id, message.text, message.at),
+    env.DB.prepare("UPDATE dm_threads SET last_at = ? WHERE id = ?").bind(message.at, threadId),
+    env.DB.prepare("INSERT INTO dm_reads (thread_id, user_id, read_at) VALUES (?, ?, ?) ON CONFLICT(thread_id, user_id) DO UPDATE SET read_at = excluded.read_at").bind(threadId, user.id, message.at),
+  ]);
+  return message;
 }
 
 // ---------- Discord ----------
