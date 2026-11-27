@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 
 // The signed-in Playmn account, read from the API and shared by every component.
-export type User = { id: string; name: string; discord?: string | null; hasPassword?: boolean; avatar?: string | null; banner?: string | null };
+export type User = { id: string; name: string; discord?: string | null; hasPassword?: boolean; avatar?: string | null; banner?: string | null; isAdmin?: boolean };
 type State = { user: User | null; loaded: boolean };
 
 let state: State = { user: null, loaded: false };

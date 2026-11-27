@@ -115,9 +115,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === "/me" && method === "GET") {
     const u = await currentUser(req, env);
     if (!u) return json({ user: null });
-    const extra = await env.DB.prepare("SELECT discord_id, discord_name, discord_avatar, discord_banner, pw_hash != '' AS has_password FROM users WHERE id = ?").bind(u.id)
-      .first<{ discord_id: string | null; discord_name: string | null; discord_avatar: string | null; discord_banner: string | null; has_password: number }>();
-    return json({ user: { ...u, discord: extra?.discord_name ?? null, hasPassword: !!extra?.has_password,
+    const extra = await env.DB.prepare("SELECT discord_id, discord_name, discord_avatar, discord_banner, pw_hash != '' AS has_password, is_admin FROM users WHERE id = ?").bind(u.id)
+      .first<{ discord_id: string | null; discord_name: string | null; discord_avatar: string | null; discord_banner: string | null; has_password: number; is_admin: number }>();
+    return json({ user: { ...u, isAdmin: !!extra?.is_admin, discord: extra?.discord_name ?? null, hasPassword: !!extra?.has_password,
       avatar: extra ? avatarOf(extra) : null, banner: discordImage("banners", extra?.discord_id ?? null, extra?.discord_banner ?? null, 600) } });
   }
 
@@ -292,14 +292,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   // ---------- Public server list (servers whose plugin has connected) ----------
   if (path === "/servers" && method === "GET") {
     const { results } = await env.DB.prepare(
-      `SELECT ${SERVER_COLS} FROM servers WHERE connected_at IS NOT NULL ORDER BY (last_seen_at > ?) DESC, players_online DESC, created_at LIMIT 100`,
+      `SELECT ${SERVER_COLS} FROM servers WHERE connected_at IS NOT NULL AND hidden = 0 AND suspended_at IS NULL ORDER BY (last_seen_at > ?) DESC, players_online DESC, created_at LIMIT 100`,
     ).bind(now() - 120_000).all<ServerRow>();
     return json({ servers: results.map(publicServer) });
   }
 
   const pub = path.match(/^\/servers\/([a-z0-9-]{1,30})$/);
   if (pub && method === "GET") {
-    const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL`)
+    const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL AND s.suspended_at IS NULL`)
       .bind(pub[1]).first<ServerRow & { owner: string }>();
     if (!row) return fail(404, "Server not found.");
     const { results: staff } = await env.DB.prepare(`SELECT u.name, u.discord_id, u.discord_avatar, t.role FROM team_members t JOIN users u ON u.id = t.user_id
@@ -313,7 +313,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
         (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id) AS registered,
         EXISTS(SELECT 1 FROM event_registrations r WHERE r.event_id = e.id AND r.user_id = ?) AS mine
       FROM events e JOIN servers s ON s.id = e.server_id
-      WHERE e.published = 1 AND e.on_network = 1 AND e.ended_at IS NULL AND s.connected_at IS NOT NULL AND e.starts_at > ?
+      WHERE e.published = 1 AND e.on_network = 1 AND e.ended_at IS NULL AND s.connected_at IS NOT NULL AND s.hidden = 0 AND s.suspended_at IS NULL AND e.starts_at > ?
       ORDER BY e.starts_at LIMIT 30`).bind(user?.id ?? "", now() - 6 * 3600e3).all<EventRow & { server: string; slug: string; logo: string | null; registered: number; mine: number }>();
     return json({ events: results.map((r) => ({ ...eventOut(r), server: r.server, slug: r.slug, logo: r.logo, registered: r.registered, mine: !!r.mine })) });
   }
@@ -335,10 +335,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   if (path === "/seasons" && method === "GET") {
     const { results } = await env.DB.prepare(`SELECT ${SEASON_COLS}, s.name AS server, s.slug, s.logo, s.accent FROM seasons x JOIN servers s ON s.id = x.server_id
-      WHERE x.announced = 1 AND x.on_calendar = 1 AND s.connected_at IS NOT NULL AND (x.ended_at IS NULL OR x.ended_at > ?) AND (x.ends_at IS NULL OR x.ends_at > ?)
+      WHERE x.announced = 1 AND x.on_calendar = 1 AND s.connected_at IS NOT NULL AND s.hidden = 0 AND s.suspended_at IS NULL AND (x.ended_at IS NULL OR x.ended_at > ?) AND (x.ends_at IS NULL OR x.ends_at > ?)
       ORDER BY COALESCE(x.starts_at, 9e15) LIMIT 50`).bind(now() - 7 * 864e5, now() - 7 * 864e5).all<SeasonRow & { server: string; slug: string; logo: string | null; accent: string }>();
     return json({ seasons: results.map((r) => ({ ...seasonOut(r), server: r.server, slug: r.slug, logo: r.logo, accent: r.accent })) });
   }
+
+  if (path.startsWith("/admin/")) return admin(req, env, user, path, method, url);
 
   // ---------- Owner dashboard: servers ----------
   if (path.startsWith("/owner/")) {
@@ -449,9 +451,9 @@ async function publicProfile(env: Env, name: string, viewer: User | null) {
   try { p = kv ? JSON.parse(kv.value) : {}; } catch { /* keep defaults */ }
   const links = Object.fromEntries(Object.entries(p.links ?? {}).filter(([k, v]) => ["YouTube", "Twitch", "TikTok"].includes(k) && typeof v === "string" && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 120)]));
   const [owned, staffOf, posts] = await Promise.all([
-    env.DB.prepare("SELECT name, slug, logo, accent FROM servers WHERE owner_id = ? AND connected_at IS NOT NULL ORDER BY created_at").bind(u.id).all<{ name: string; slug: string; logo: string | null; accent: string }>(),
+    env.DB.prepare("SELECT name, slug, logo, accent FROM servers WHERE owner_id = ? AND connected_at IS NOT NULL AND hidden = 0 AND suspended_at IS NULL ORDER BY created_at").bind(u.id).all<{ name: string; slug: string; logo: string | null; accent: string }>(),
     env.DB.prepare(`SELECT s.name, s.slug, s.logo, s.accent, t.role FROM team_members t JOIN servers s ON s.owner_id = t.owner_id AND (t.server_id IS NULL OR t.server_id = s.id)
-      WHERE t.user_id = ? AND s.connected_at IS NOT NULL ORDER BY s.name`).bind(u.id).all<{ name: string; slug: string; logo: string | null; accent: string; role: string }>(),
+      WHERE t.user_id = ? AND s.connected_at IS NOT NULL AND s.hidden = 0 AND s.suspended_at IS NULL ORDER BY s.name`).bind(u.id).all<{ name: string; slug: string; logo: string | null; accent: string; role: string }>(),
     env.DB.prepare("SELECT id, server, text, created_at AS at FROM posts WHERE user_id = ? ORDER BY created_at DESC LIMIT 5").bind(u.id).all<{ id: string; server: string; text: string; at: number }>(),
   ]);
   const postCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE user_id = ?").bind(u.id).first<{ n: number }>();
@@ -752,8 +754,8 @@ type ServerRow = {
   id: string; name: string; slug: string; accent: string; logo: string | null; game_address: string | null;
   platform: string | null; version: string | null; connected_at: number | null; last_seen_at: number | null; players_online: number;
   tags: string; description: string; created_at: number;
-};
-const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online, tags, description, created_at";
+  hidden: number; suspended_at: number | null; verified_at: number | null };
+const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online, tags, description, created_at, hidden, suspended_at, verified_at";
 const GENRES = ["Survival", "PvP", "SMP", "Skyblock", "Bedwars", "Faction", "Economy", "Minigames", "Creative", "Practice"];
 const RESERVED = new Set(["www", "api", "app", "admin", "mc", "play", "playmn", "support", "help", "status", "mail"]);
 const ACCENTS = ["#4F5BEA", "#10B981", "#EF4444", "#8B5CF6", "#F59E0B", "#EDEDEF"];
@@ -765,6 +767,7 @@ function publicServer(r: ServerRow) {
     id: r.id, name: r.name, slug: r.slug, accent: r.accent, logo: r.logo, gameAddress: r.game_address,
     platform: r.platform, version: r.version, connected: !!r.connected_at, online, playersOnline: online ? r.players_online : 0,
     tags: JSON.parse(r.tags || "[]") as string[], description: r.description, createdAt: r.created_at,
+    verified: !!r.verified_at, hidden: !!r.hidden, suspended: !!r.suspended_at,
   };
 }
 /** Up to 3 genres from the known list. */
@@ -943,4 +946,39 @@ async function ownerEvents(req: Request, env: Env, user: User, path: string, met
     return json({ ok: true });
   }
   return fail(405, "Method not allowed.");
+}
+
+// ---------- Super-admin (users.is_admin, granted only directly in the database) ----------
+async function admin(req: Request, env: Env, user: User | null, path: string, method: string, url: URL): Promise<Response> {
+  if (!user) return fail(401, "Sign in first.");
+  const me = await env.DB.prepare("SELECT is_admin FROM users WHERE id = ?").bind(user.id).first<{ is_admin: number }>();
+  if (!me?.is_admin) return fail(403, "Playmn admins only.");
+  if (path === "/admin/overview" && method === "GET") {
+    const n = async (sql: string, ...b: unknown[]) => (await env.DB.prepare(sql).bind(...b).first<{ n: number }>())?.n ?? 0;
+    const day = now() - 864e5;
+    return json({
+      users: await n("SELECT COUNT(*) AS n FROM users"), newUsers: await n("SELECT COUNT(*) AS n FROM users WHERE created_at > ?", day),
+      servers: await n("SELECT COUNT(*) AS n FROM servers WHERE connected_at IS NOT NULL"), online: await n("SELECT COUNT(*) AS n FROM servers WHERE last_seen_at > ?", now() - 120_000),
+      players: await n("SELECT COALESCE(SUM(players_online), 0) AS n FROM servers WHERE last_seen_at > ?", now() - 120_000),
+      posts: await n("SELECT COUNT(*) AS n FROM posts WHERE created_at > ?", day),
+    });
+  }
+  if (path === "/admin/servers" && method === "GET") {
+    const q = `%${(url.searchParams.get("q") ?? "").trim().toLowerCase()}%`;
+    const { results } = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, u.name AS owner, u.id AS owner_id
+      FROM servers s JOIN users u ON u.id = s.owner_id WHERE lower(s.name) LIKE ? OR lower(u.name) LIKE ? OR s.slug LIKE ? ORDER BY s.created_at DESC LIMIT 200`)
+      .bind(q, q, q).all<ServerRow & { owner: string; owner_id: string }>();
+    return json({ servers: results.map((r) => ({ ...publicServer(r), owner: r.owner, lastSeen: r.last_seen_at })) });
+  }
+  const sv = path.match(/^\/admin\/servers\/([\w-]+)$/);
+  if (sv && method === "PATCH") {
+    const b = (await body<{ hidden?: boolean; suspended?: boolean; verified?: boolean }>(req)) ?? {};
+    const row = await env.DB.prepare("SELECT id FROM servers WHERE id = ?").bind(sv[1]).first();
+    if (!row) return fail(404, "Server not found.");
+    if (b.hidden !== undefined) await env.DB.prepare("UPDATE servers SET hidden = ? WHERE id = ?").bind(b.hidden ? 1 : 0, sv[1]).run();
+    if (b.suspended !== undefined) await env.DB.prepare("UPDATE servers SET suspended_at = ? WHERE id = ?").bind(b.suspended ? now() : null, sv[1]).run();
+    if (b.verified !== undefined) await env.DB.prepare("UPDATE servers SET verified_at = ? WHERE id = ?").bind(b.verified ? now() : null, sv[1]).run();
+    return json({ ok: true });
+  }
+  return fail(404, "Not found.");
 }

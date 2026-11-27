@@ -1,3 +1,4 @@
+import type React from "react";
 import { Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { lazy } from "react";
@@ -11,6 +12,24 @@ import SuperAdminLayout from "./layouts/generated/SuperAdminLayout";
 const SIDEBAR_LAYOUTS = { CubiqSite: CubiqSiteLayout, CubiqAdmin: CubiqAdminLayout, SuperAdmin: SuperAdminLayout } as const;
 import { routes } from "./routes";
 import { loginPath, useSession } from "./lib/session";
+
+/** Super-admin pages: Playmn admins only (users.is_admin; the API checks it too). */
+function AdminGate({ children }: { children: React.ReactNode }) {
+  const { user, loaded } = useSession();
+  const { pathname } = useLocation();
+  if (!loaded) return null;
+  if (!user) return <Navigate to={loginPath(pathname)} replace />;
+  if (!user.isAdmin) {
+    return (
+      <div style={{minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "14px", textAlign: "center", padding: "16px"}}>
+        <div style={{fontSize: "26px", fontWeight: "800"}}>Admins only</div>
+        <div style={{color: "#8E8E96", fontSize: "14px"}}>This part of Playmn is for the Playmn team.</div>
+        <Link to="/" style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "500", display: "inline-flex", alignItems: "center"}}>All servers</Link>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
 
 function MyProfile() {
   const { user, loaded } = useSession();
@@ -66,7 +85,7 @@ export default function App() {
             {routes.filter((r) => r.layout === "owner").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
           {Object.entries(SIDEBAR_LAYOUTS).map(([name, Layout]) => (
-            <Route key={name} element={<Layout />}>
+            <Route key={name} element={name === "SuperAdmin" ? <AdminGate><Layout /></AdminGate> : <Layout />}>
               {routes.filter((r) => r.layout === name).map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
             </Route>
           ))}
