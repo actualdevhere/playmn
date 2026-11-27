@@ -3,6 +3,9 @@
 interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  /** Discord application (OAuth2). The secret is a Cloudflare secret, not a var. */
+  DISCORD_CLIENT_ID?: string;
+  DISCORD_CLIENT_SECRET?: string;
 }
 
 type User = { id: string; name: string };
@@ -87,7 +90,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const row = b?.name ? await env.DB.prepare("SELECT id, name, pw_hash, pw_salt FROM users WHERE name = ?").bind(b.name)
       .first<{ id: string; name: string; pw_hash: string; pw_salt: string }>() : null;
     const check = await hashPassword(b?.password ?? "", row?.pw_salt ?? "00".repeat(16));
-    if (!row || !timingSafeEqual(check.hash, row.pw_hash)) return fail(401, "Wrong name or password.");
+    if (!row || !row.pw_hash || !timingSafeEqual(check.hash, row.pw_hash)) return fail(401, "Wrong name or password.");
     return startSession(env, req, { id: row.id, name: row.name });
   }
   if (path === "/auth/logout" && method === "POST") {
@@ -110,7 +113,23 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ ok: true });
   }
   if (path === "/me" && method === "GET") {
-    return json({ user: await currentUser(req, env) });
+    const u = await currentUser(req, env);
+    if (!u) return json({ user: null });
+    const extra = await env.DB.prepare("SELECT discord_name, pw_hash != '' AS has_password FROM users WHERE id = ?").bind(u.id)
+      .first<{ discord_name: string | null; has_password: number }>();
+    return json({ user: { ...u, discord: extra?.discord_name ?? null, hasPassword: !!extra?.has_password } });
+  }
+
+  // ---------- Discord sign-in (OAuth2) ----------
+  if (path === "/auth/discord" && method === "GET") return discordStart(req, env, url);
+  if (path === "/auth/discord/callback" && method === "GET") return discordCallback(req, env, url);
+  if (path === "/auth/discord/unlink" && method === "POST") {
+    const u = await currentUser(req, env);
+    if (!u) return fail(401, "Sign in first.");
+    const row = await env.DB.prepare("SELECT pw_hash FROM users WHERE id = ?").bind(u.id).first<{ pw_hash: string }>();
+    if (!row?.pw_hash) return fail(400, "Set a Playmn password first, so you can still sign in.");
+    await env.DB.prepare("UPDATE users SET discord_id = NULL, discord_name = NULL WHERE id = ?").bind(u.id).run();
+    return json({ ok: true });
   }
 
   // Everything below can be read signed out; writes need an account.
@@ -321,6 +340,101 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
 
   return fail(404, "Not found.");
+}
+
+// ---------- Discord ----------
+
+const DISCORD = "https://discord.com";
+const OAUTH_COOKIE = "pm_oauth";
+
+/** Same-site path to return to after sign-in (never another origin). */
+function safeNext(next: string | null) {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next.slice(0, 200) : "/";
+}
+
+function discordRedirectUri(url: URL) {
+  return `${url.origin}/api/auth/discord/callback`;
+}
+
+function backTo(url: URL, path: string, cookies: string[] = []) {
+  const headers = new Headers({ location: new URL(path, url.origin).toString() });
+  cookies.forEach((c) => headers.append("set-cookie", c));
+  return new Response(null, { status: 302, headers });
+}
+
+async function discordStart(req: Request, env: Env, url: URL) {
+  const next = safeNext(url.searchParams.get("next"));
+  if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return backTo(url, "/logins?error=discord-not-configured");
+  const state = hex(crypto.getRandomValues(new Uint8Array(16)));
+  const secure = url.protocol === "https:" ? "; Secure" : "";
+  const authorize = new URL(`${DISCORD}/oauth2/authorize`);
+  authorize.search = new URLSearchParams({
+    client_id: env.DISCORD_CLIENT_ID, response_type: "code", scope: "identify",
+    redirect_uri: discordRedirectUri(url), state, prompt: "none",
+  }).toString();
+  const headers = new Headers({ location: authorize.toString() });
+  headers.append("set-cookie", `${OAUTH_COOKIE}=${state}.${encodeURIComponent(next)}; Path=/api/auth/discord; HttpOnly; SameSite=Lax; Max-Age=600${secure}`);
+  return new Response(null, { status: 302, headers });
+}
+
+async function discordCallback(req: Request, env: Env, url: URL) {
+  const clear = `${OAUTH_COOKIE}=; Path=/api/auth/discord; HttpOnly; SameSite=Lax; Max-Age=0`;
+  const saved = cookie(req, OAUTH_COOKIE) ?? "";
+  const [state, nextEnc = ""] = saved.split(".");
+  const next = safeNext(decodeURIComponent(nextEnc));
+  if (url.searchParams.get("error")) return backTo(url, "/logins?error=discord-cancelled", [clear]);
+  if (!state || state !== url.searchParams.get("state")) return backTo(url, "/logins?error=discord-state", [clear]);
+  const code = url.searchParams.get("code");
+  if (!code || !env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return backTo(url, "/logins?error=discord-failed", [clear]);
+
+  // Exchange the code, then read who signed in.
+  try {
+    return await discordFinish(req, env, url, code, next, clear);
+  } catch (e) {
+    console.error("discord sign-in", e);
+    return backTo(url, "/logins?error=discord-failed", [clear]);
+  }
+}
+
+async function discordFinish(req: Request, env: Env, url: URL, code: string, next: string, clear: string) {
+  const tokenRes = await fetch(`${DISCORD}/api/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code", code, redirect_uri: discordRedirectUri(url),
+      client_id: env.DISCORD_CLIENT_ID!, client_secret: env.DISCORD_CLIENT_SECRET!,
+    }),
+  });
+  if (!tokenRes.ok) return backTo(url, "/logins?error=discord-failed", [clear]);
+  const { access_token } = (await tokenRes.json()) as { access_token: string };
+  const meRes = await fetch(`${DISCORD}/api/users/@me`, { headers: { authorization: `Bearer ${access_token}` } });
+  if (!meRes.ok) return backTo(url, "/logins?error=discord-failed", [clear]);
+  const d = (await meRes.json()) as { id: string; username: string; global_name?: string | null };
+
+  const owner = await env.DB.prepare("SELECT id, name FROM users WHERE discord_id = ?").bind(d.id).first<User>();
+  const signedIn = await currentUser(req, env);
+
+  // Signed in already: link Discord to this account.
+  if (signedIn) {
+    if (owner && owner.id !== signedIn.id) return backTo(url, `${next}${next.includes("?") ? "&" : "?"}error=discord-taken`, [clear]);
+    await env.DB.prepare("UPDATE users SET discord_id = ?, discord_name = ? WHERE id = ?").bind(d.id, d.username, signedIn.id).run();
+    return backTo(url, next, [clear]);
+  }
+
+  // Returning Discord user, or a new account named after their Discord name.
+  let user = owner;
+  if (!user) {
+    const base = (d.username.replace(/[^A-Za-z0-9_]/g, "") || "player").slice(0, 12).padEnd(3, "_");
+    let name = base;
+    for (let i = 2; await env.DB.prepare("SELECT 1 FROM users WHERE name = ?").bind(name).first(); i++) name = `${base}${i}`.slice(0, 16);
+    user = { id: id(), name };
+    await env.DB.prepare("INSERT INTO users (id, name, pw_hash, pw_salt, created_at, discord_id, discord_name) VALUES (?, ?, '', '', ?, ?, ?)")
+      .bind(user.id, name, now(), d.id, d.username).run();
+  }
+  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+  await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
+    .bind(token, user.id, now(), now() + SESSION_DAYS * 86400_000).run();
+  return backTo(url, owner ? next : "/network?welcome=1", [clear, sessionCookie(token, SESSION_DAYS * 86400, req)]);
 }
 
 // ---------- servers ----------

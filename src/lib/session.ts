@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 
 // The signed-in Playmn account, read from the API and shared by every component.
-export type User = { id: string; name: string };
+export type User = { id: string; name: string; discord?: string | null; hasPassword?: boolean };
 type State = { user: User | null; loaded: boolean };
 
 let state: State = { user: null, loaded: false };
@@ -51,6 +51,11 @@ export async function logOut(everywhere = false) {
   await api(everywhere ? "/auth/logout-all" : "/auth/logout", { body: {} }).catch(() => {});
   setSessionUser(null);
 }
+/** Sends the browser to Discord to sign in (or to link Discord when already signed in). */
+export function discordSignIn(next = "/network") {
+  window.location.href = `/api/auth/discord?next=${encodeURIComponent(next)}`;
+}
+
 export function currentUser() {
   return state.user;
 }

@@ -12,6 +12,9 @@
     // Send /api/* to the Worker first; other paths are served straight from dist/.
     "run_worker_first": ["/api/*"]
   },
+  // Discord sign-in. The client ID is public; DISCORD_CLIENT_SECRET is set as a secret in the
+  // Cloudflare dashboard (Worker → Settings → Variables and Secrets), never in this file.
+  "vars": { "DISCORD_CLIENT_ID": "" },
   "d1_databases": [
     { "binding": "DB", "database_name": "playmn", "database_id": "9e20981e-be54-4ac7-8d34-de1702d8e863", "migrations_dir": "migrations" }
   ]

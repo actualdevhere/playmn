@@ -140,7 +140,7 @@ NAV = {
     "classic": {"Home": "Classic", "Forum": "ClassicForum", "Votes": "ClassicVotes", "Vote": "ClassicVotes",
                 "Store": "ClassicStore", "Rules": "ClassicRules", "Log in": "PlaymnLogins", "Read": "ClassicForum"},
     "cubiq": {"Log in": "Auth", "Read": "ForumPost", "Reply": "ForumPost", "Copy IP": "Join"},
-    "playmn": {"Log in": "PlaymnLogins", "Create account": "PlaymnLogins", "Leaderboard": "PlaymnBoards",
+    "playmn": {"Start free": "/logins", "Start with Discord": "/logins", "Join with Discord": "/logins", "Continue with Discord": "/logins", "Log in": "/logins", "Create account": "PlaymnLogins", "Leaderboard": "PlaymnBoards",
                "Read": "PlaymnPost", "Reply": "PlaymnPost", "Feed": "PlaymnFeed", "Notifications": "PlaymnNotifList",
                "Find match": "PlaymnInGame", "Join server": "PlaymnServer", "Register": "PlaymnEvents", "Watch": "PlaymnEvents"},
 }
@@ -191,7 +191,10 @@ def emit(node, in_svg):
             attrs["style"] = attrs["style"] + "; text-decoration: none"
     if tag == "a" and attrs.get("href") == "#":
         target = nav_target(node)
-        if target and target in routes and target != current:
+        if target and target.startswith("/"):  # a plain app address, e.g. /logins
+            tag = "Link"; uses_link = True
+            attrs["to"] = target; del attrs["href"]
+        elif target and target in routes and target != current:
             attrs["href"] = target + ".dc.html"
     if tag == "a" and attrs.get("href", "").split("#")[0].endswith(".dc.html"):
         target = attrs["href"].split("#")[0][:-8]

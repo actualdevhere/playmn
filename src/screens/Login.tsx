@@ -1,10 +1,9 @@
 // Playmn login page: one card that switches between log in, create account and reset password.
 // Built from the design's login board (its three forms), keeping their exact styles.
-// Accounts are real (Playmn API). Discord sign-in needs a Discord app, so it explains that for now.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
-import { logIn, register } from "../lib/session";
+import { discordSignIn, logIn, register } from "../lib/session";
 
 type FormId = "login" | "create" | "reset";
 const NAME = /^[A-Za-z0-9_]{3,16}$/;
@@ -30,7 +29,18 @@ export default function Login() {
     setBusy(true);
     action().then(() => navigate("/network")).catch((e: Error) => fail(f, e.message)).finally(() => setBusy(false));
   };
-  const discord = () => setErrors({ login: "Discord sign-in is coming soon. Use your Minecraft name and a password for now." });
+  const discord = () => discordSignIn(new URLSearchParams(location.search).get("next") ?? "/network");
+  // Errors sent back from the Discord sign-in.
+  useEffect(() => {
+    const code = new URLSearchParams(location.search).get("error");
+    const msg: Record<string, string> = {
+      "discord-not-configured": "Discord sign-in isn't set up on this Playmn yet. Use your Minecraft name and a password.",
+      "discord-cancelled": "Discord sign-in was cancelled.",
+      "discord-state": "That Discord sign-in expired. Try again.",
+      "discord-failed": "Discord sign-in didn't work. Try again.",
+    };
+    if (code && msg[code]) setErrors({ login: msg[code] });
+  }, []);
 
   const submit = (f: FormId) => {
     setErrors({});
