@@ -221,6 +221,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ counts: Object.fromEntries(results.map((r) => [r.option, r.n])), mine: mine?.option ?? null });
   }
 
+  // ---------- Public server list (servers whose plugin has connected) ----------
+  if (path === "/servers" && method === "GET") {
+    const { results } = await env.DB.prepare(
+      `SELECT ${SERVER_COLS} FROM servers WHERE connected_at IS NOT NULL ORDER BY (last_seen_at > ?) DESC, players_online DESC, created_at LIMIT 100`,
+    ).bind(now() - 120_000).all<ServerRow>();
+    return json({ servers: results.map(publicServer) });
+  }
+
   // ---------- Owner dashboard: servers ----------
   if (path.startsWith("/owner/")) {
     if (!user) return fail(401, "Sign in first.");
