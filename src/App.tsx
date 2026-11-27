@@ -1,41 +1,34 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
-import Bans from "./cubiq/Bans";
-import Home from "./cubiq/Home";
-import Layout, { B } from "./cubiq/Layout";
-import Rules from "./cubiq/Rules";
-import Landing from "./playmn/Landing";
-import { Events, Forum, NetworkHome, Ranked, Servers, Soon, Tiers } from "./playmn/pages";
-import { NetworkLayout, P } from "./playmn/ui";
+import { Suspense } from "react";
+import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { routes } from "./routes";
 
-function Placeholder() {
+// Every board from the design, by name, for browsing the whole design.
+function AllPages() {
   return (
-    <div className="content">
-      <section className="panel"><div className="sub">This page hasn't been built yet.</div></section>
-    </div>
+    <main style={{ maxWidth: 900, margin: "0 auto", padding: "48px 16px", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF" }}>
+      <style>{"body{margin:0;background:#0A0A0B} a{color:#EDEDEF;text-decoration:none} a:hover{color:#4F5BEA}"}</style>
+      <h1 style={{ fontSize: 28, margin: "0 0 24px" }}>All pages</h1>
+      <ul style={{ listStyle: "none", padding: 0, margin: 0, columns: "2 280px", columnGap: 32 }}>
+        {routes.map((r) => (
+          <li key={r.path} style={{ padding: "6px 0", breakInside: "avoid" }}>
+            <Link to={r.path}>{r.title}</Link> <span style={{ color: "#8E8E96", fontSize: 12, fontFamily: "'JetBrains Mono', monospace" }}>{r.path}</span>
+          </li>
+        ))}
+      </ul>
+    </main>
   );
 }
 
 export default function App() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route path={P} element={<NetworkLayout />}>
-          <Route index element={<NetworkHome />} />
-          <Route path="servers" element={<Servers />} />
-          <Route path="ranked" element={<Ranked />} />
-          <Route path="tiers" element={<Tiers />} />
-          <Route path="seasons" element={<Soon name="Seasons" />} />
-          <Route path="events" element={<Events />} />
-          <Route path="forum" element={<Forum />} />
-        </Route>
-        <Route path={B} element={<Layout />}>
-          <Route index element={<Home />} />
-          <Route path="rules" element={<Rules />} />
-          <Route path="bans" element={<Bans />} />
-          <Route path="*" element={<Placeholder />} />
-        </Route>
-      </Routes>
+      <Suspense fallback={null}>
+        <Routes>
+          {routes.map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+          <Route path="/pages" element={<AllPages />} />
+          <Route path="*" element={<AllPages />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

@@ -1,0 +1,192 @@
+"""Convert the design's .dc.html boards into React pages.
+
+Usage: python3 scripts/convert-design.py <design-project-dir> <blob-dir>
+Writes src/pages/*.tsx, src/routes.ts and copies images to public/blob/.
+"""
+import json, os, re, shutil, sys
+from html.parser import HTMLParser
+
+SRC, BLOBS = sys.argv[1], sys.argv[2]
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+VOID = {"img", "input", "br", "hr", "meta", "link", "source", "area", "col", "wbr"}
+SVG = {"svg", "path", "rect", "circle", "g", "line", "polyline", "polygon", "ellipse", "defs", "text", "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern", "use", "tspan", "filter"}
+SVG_TAGS = {"lineargradient": "linearGradient", "radialgradient": "radialGradient", "clippath": "clipPath", "feGaussianBlur": "feGaussianBlur"}
+ATTR = {"class": "className", "for": "htmlFor", "tabindex": "tabIndex", "readonly": "readOnly", "maxlength": "maxLength",
+        "viewbox": "viewBox", "preserveaspectratio": "preserveAspectRatio", "gradientunits": "gradientUnits",
+        "gradienttransform": "gradientTransform", "autocomplete": "autoComplete", "colspan": "colSpan", "rowspan": "rowSpan",
+        "xlink:href": "xlinkHref", "xml:space": "xmlSpace", "srcset": "srcSet", "crossorigin": "crossOrigin",
+        "spellcheck": "spellCheck", "contenteditable": "contentEditable", "autofocus": "autoFocus",
+        "value": "defaultValue", "checked": "defaultChecked", "enterkeyhint": "enterKeyHint", "inputmode": "inputMode"}
+BOOL = {"disabled", "readonly", "checked", "selected", "multiple", "required", "autofocus", "hidden", "open"}
+
+def camel(s):
+    return re.sub(r"[-:]([a-z])", lambda m: m.group(1).upper(), s)
+
+def kebab(s):
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "-", s).lower()
+
+def route_for(name):
+    if name == "PlaymnHome": return "/"
+    if name == "Main": return "/s/cubiq"
+    if name == "Classic": return "/s/classic"
+    if name.startswith("PlaymnSA"): return "/admin/" + kebab(name[8:])
+    if name == "PlaymnAdmin": return "/admin"
+    if name.startswith("Playmn"): return "/" + kebab(name[6:])
+    if name.startswith("Classic"): return "/s/classic/" + kebab(name[7:])
+    if name in {"Forum", "Rules", "Bans", "Vote", "Store", "Join", "Profile", "ForumPost", "Auth", "Checkout", "CheckoutPay", "CheckoutDone"} or name.startswith("Admin"):
+        return "/s/cubiq/" + kebab(name)
+    return "/design/" + kebab(name)
+
+def split_style(s):
+    out, depth, quote, cur = [], 0, None, ""
+    for ch in s:
+        if quote:
+            cur += ch
+            if ch == quote: quote = None
+            continue
+        if ch in "'\"": quote = ch
+        elif ch == "(": depth += 1
+        elif ch == ")": depth -= 1
+        elif ch == ";" and depth == 0:
+            out.append(cur); cur = ""; continue
+        cur += ch
+    out.append(cur)
+    return out
+
+def style_obj(s):
+    d = {}
+    for decl in split_style(s):
+        if ":" not in decl: continue
+        k, v = decl.split(":", 1)
+        k, v = k.strip(), v.strip()
+        if not k or not v: continue
+        if not k.startswith("--"):
+            k = k.lower()
+            if k.startswith("-ms-"): k = "ms-" + k[4:]
+            elif k.startswith("-"): k = k[1:].capitalize()
+            k = camel(k)
+        d[k] = v
+    return "{{" + ", ".join(f"{json.dumps(k) if not re.fullmatch(r'[A-Za-z]\w*', k) else k}: {json.dumps(v, ensure_ascii=False)}" for k, v in d.items()) + "}}"
+
+class Node:
+    def __init__(self, tag, attrs, parent):
+        self.tag, self.attrs, self.parent, self.kids = tag, attrs, parent, []
+
+class Parser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = Node("#root", [], None); self.cur = self.root
+        self.helmet_css, self.in_xdc, self.in_helmet, self.in_style = [], False, False, False
+    def handle_starttag(self, tag, attrs):
+        if tag == "x-dc": self.in_xdc = True; return
+        if tag == "helmet": self.in_helmet = True; return
+        if tag == "style" and self.in_helmet: self.in_style = True; return
+        if not self.in_xdc or self.in_helmet: return
+        n = Node(tag, attrs, self.cur); self.cur.kids.append(n)
+        if tag not in VOID: self.cur = n
+    def handle_startendtag(self, tag, attrs):
+        if self.in_xdc and not self.in_helmet:
+            self.cur.kids.append(Node(tag, attrs, self.cur))
+    def handle_endtag(self, tag):
+        if tag == "x-dc": self.in_xdc = False; return
+        if tag == "helmet": self.in_helmet = False; return
+        if tag == "style" and self.in_style: self.in_style = False; return
+        if not self.in_xdc or self.in_helmet or tag in VOID: return
+        n = self.cur
+        while n is not self.root and n.tag != tag: n = n.parent
+        if n is not self.root: self.cur = n.parent
+    def handle_data(self, data):
+        if self.in_style: self.helmet_css.append(data); return
+        if self.in_xdc and not self.in_helmet: self.cur.kids.append(data)
+
+blob_ext = {}
+for f in os.listdir(BLOBS):
+    m = re.fullmatch(r"([0-9a-f]{32})\.(\w+)", f)
+    if m: blob_ext[m.group(1)] = m.group(2)
+
+names = [f[:-8] for f in sorted(os.listdir(SRC)) if f.endswith(".dc.html")]
+routes = {n: route_for(n) for n in names}
+used_blobs, uses_link = set(), False
+
+def fix_url(v):
+    def rep(m):
+        used_blobs.add(m.group(1)); return f"/blob/{m.group(1)}.{blob_ext.get(m.group(1), 'png')}"
+    return re.sub(r"/_blob/([0-9a-f]{32})", rep, v)
+
+def emit(node, in_svg):
+    global uses_link
+    if isinstance(node, str):
+        t = re.sub(r"\s+", " ", node)
+        if t == " " and in_svg: return ""
+        return "{" + json.dumps(t, ensure_ascii=False) + "}" if t else ""
+    tag = SVG_TAGS.get(node.tag, node.tag)
+    svg = in_svg or tag == "svg"
+    props = []
+    attrs = {}
+    for k, v in node.attrs:  # browsers keep the first of duplicate attributes
+        attrs.setdefault(k, v)
+    if tag == "a" and attrs.get("href", "").split("#")[0].endswith(".dc.html"):
+        target = attrs["href"].split("#")[0][:-8]
+        if target in routes:
+            tag = "Link"; uses_link = True
+            attrs["to"] = routes[target]; del attrs["href"]
+    for k, v in attrs.items():
+        if k == "style":
+            if v and v.strip(): props.append("style=" + style_obj(fix_url(v)))
+            continue
+        if k.startswith("on"): continue
+        key = ATTR.get(k, k)
+        if key in ("defaultValue", "defaultChecked") and tag not in ("input", "textarea", "select"):
+            key = k
+        if not (k.startswith("aria-") or k.startswith("data-")):
+            key = camel(key) if svg or "-" in key or ":" in key else key
+        if v is None:
+            props.append(f"{key}" if k in BOOL or key in ("defaultChecked",) else f'{key}=""'); continue
+        v = fix_url(v)
+        props.append(f"{key}={json.dumps(v, ensure_ascii=False)}" if '"' not in v and "\\" not in v and "\n" not in v else f"{key}={{{json.dumps(v, ensure_ascii=False)}}}")
+    open_ = "<" + tag + ("" if not props else " " + " ".join(props))
+    if tag in VOID or (not node.kids and tag != "textarea"):
+        return open_ + " />"
+    if tag == "textarea":
+        txt = "".join(k for k in node.kids if isinstance(k, str))
+        return open_ + (f" defaultValue={json.dumps(txt)}" if txt else "") + " />"
+    inner = "".join(emit(k, svg) for k in node.kids)
+    return f"{open_}>{inner}</{tag}>"
+
+os.makedirs(os.path.join(ROOT, "src/pages"), exist_ok=True)
+os.makedirs(os.path.join(ROOT, "public/blob"), exist_ok=True)
+canvas = json.load(open(os.path.join(SRC, "canvas.json")))
+titles = {}
+for name in names:
+    raw = open(os.path.join(SRC, name + ".dc.html"), encoding="utf-8").read()
+    # Command placeholders like "/msg <player> <text>" are meant as literal text, not tags.
+    raw = re.sub(r"<(player|name|text)>", r"&lt;\1&gt;", raw)
+    p = Parser(); p.feed(raw)
+    css = "".join(p.helmet_css)
+    m = re.search(r"body\{([^}]*)\}", css); body = m.group(1) if m else "margin:0"
+    m = re.search(r"(?<![:\w])a\{color:([^}]*)\}", css); a = m.group(1) if m else "#60A5FA"
+    m = re.search(r"a:hover\{color:([^}]*)\}", css); ah = m.group(1) if m else a
+    uses_link = False
+    body_jsx = "".join(emit(k, False) for k in p.root.kids)
+    page_css = f"body{{{body}}} a{{color:{a}}} a:hover{{color:{ah}}} button{{font-family:inherit}}"
+    comp = re.sub(r"\W", "", name)
+    src = ("// Generated from the design board " + name + ".dc.html by scripts/convert-design.py. Do not edit by hand.\n"
+           + ('import { Link } from "react-router-dom";\n' if uses_link else "")
+           + f"\nexport default function {comp}() {{\n  return (\n    <>\n      <style>{{{json.dumps(page_css)}}}</style>\n      {body_jsx}\n    </>\n  );\n}}\n")
+    open(os.path.join(ROOT, "src/pages", comp + ".tsx"), "w", encoding="utf-8").write(src)
+    titles[name] = canvas["boards"].get(name + ".dc.html", {}).get("title") or name
+
+for b in used_blobs:
+    ext = blob_ext.get(b)
+    if ext: shutil.copy(os.path.join(BLOBS, f"{b}.{ext}"), os.path.join(ROOT, "public/blob", f"{b}.{ext}"))
+    else: print("missing blob", b)
+
+order = [o[:-8] for o in canvas["order"] if o[:-8] in routes]
+lines = ["// Generated by scripts/convert-design.py. Do not edit by hand.", 'import { lazy } from "react";', "",
+         "export const routes = ["]
+for n in order:
+    comp = re.sub(r"\W", "", n)
+    lines.append(f'  {{ path: {json.dumps(routes[n])}, title: {json.dumps(titles[n])}, Page: lazy(() => import("./pages/{comp}")) }},')
+lines.append("];\n")
+open(os.path.join(ROOT, "src/routes.ts"), "w").write("\n".join(lines))
+print(len(names), "pages,", len(used_blobs), "images")
