@@ -308,10 +308,18 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ server: { ...publicServer(row), owner: row.owner, staff: staff.map((m) => ({ name: m.name, role: m.role, avatar: avatarOf(m) })) } });
   }
 
+  if (path === "/seasons" && method === "GET") {
+    const { results } = await env.DB.prepare(`SELECT ${SEASON_COLS}, s.name AS server, s.slug, s.logo, s.accent FROM seasons x JOIN servers s ON s.id = x.server_id
+      WHERE x.announced = 1 AND x.on_calendar = 1 AND s.connected_at IS NOT NULL AND (x.ended_at IS NULL OR x.ended_at > ?) AND (x.ends_at IS NULL OR x.ends_at > ?)
+      ORDER BY COALESCE(x.starts_at, 9e15) LIMIT 50`).bind(now() - 7 * 864e5, now() - 7 * 864e5).all<SeasonRow & { server: string; slug: string; logo: string | null; accent: string }>();
+    return json({ seasons: results.map((r) => ({ ...seasonOut(r), server: r.server, slug: r.slug, logo: r.logo, accent: r.accent })) });
+  }
+
   // ---------- Owner dashboard: servers ----------
   if (path.startsWith("/owner/")) {
     if (!user) return fail(401, "Sign in first.");
     if (path.startsWith("/owner/team")) return team(req, env, user, path, method);
+    if (path.startsWith("/owner/seasons")) return ownerSeasons(req, env, user, path, method);
     if (path === "/owner/servers" && method === "GET") {
       const { results } = await env.DB.prepare(`SELECT ${SERVER_COLS} FROM servers WHERE owner_id = ? ORDER BY created_at`).bind(user.id).all<ServerRow>();
       return json({ servers: results.map(publicServer) });
@@ -770,3 +778,71 @@ export default {
     return env.ASSETS.fetch(req);
   },
 } satisfies ExportedHandler<Env>;
+
+// ---------- Seasons ----------
+type SeasonRow = { id: string; server_id: string; name: string; mode: string; starts_at: number | null; ends_at: number | null; open_ended: number; resets: string; rewards: string; on_calendar: number; announced: number; ended_at: number | null; created_at: number };
+const SEASON_COLS = "x.id, x.server_id, x.name, x.mode, x.starts_at, x.ends_at, x.open_ended, x.resets, x.rewards, x.on_calendar, x.announced, x.ended_at, x.created_at";
+const RESETS = ["Map", "Economy", "Ranks", "Ranked rating"];
+function seasonStatus(r: SeasonRow) {
+  const t = now();
+  if (!r.announced) return "Draft";
+  if (r.ended_at && r.ended_at <= t) return "Ended";
+  if (r.ends_at && r.ends_at <= t) return "Ended";
+  if (r.starts_at && r.starts_at <= t) return "Live";
+  return "Coming soon";
+}
+function seasonOut(r: SeasonRow) {
+  let resets: string[] = [];
+  try { resets = JSON.parse(r.resets); } catch { /* keep empty */ }
+  return { id: r.id, serverId: r.server_id, name: r.name, mode: r.mode, startsAt: r.starts_at, endsAt: r.ended_at ?? r.ends_at, openEnded: !!r.open_ended && !r.ended_at,
+    resets, rewards: r.rewards, onCalendar: !!r.on_calendar, status: seasonStatus(r) };
+}
+type SeasonInput = { serverId?: string; name?: string; mode?: string; startsAt?: number | null; endsAt?: number | null; openEnded?: boolean; resets?: string[]; rewards?: string; onCalendar?: boolean; announce?: boolean };
+function seasonFields(b: SeasonInput) {
+  const name = (b.name ?? "").trim().slice(0, 40);
+  if (name.length < 2) return "Give the season a name.";
+  const okDate = (d: unknown) => d == null || (typeof d === "number" && d > 1e12 && d < 4e12);
+  if (!okDate(b.startsAt) || !okDate(b.endsAt)) return "Pick a valid date.";
+  if (b.startsAt && b.endsAt && b.endsAt <= b.startsAt) return "The end has to be after the start.";
+  return { name, mode: (b.mode ?? "").trim().slice(0, 30), starts_at: b.startsAt ?? null, ends_at: b.openEnded ? null : b.endsAt ?? null,
+    open_ended: b.openEnded ? 1 : 0, resets: JSON.stringify((b.resets ?? []).filter((x) => RESETS.includes(x))), rewards: (b.rewards ?? "").trim().slice(0, 120), on_calendar: b.onCalendar === false ? 0 : 1 };
+}
+async function ownerSeasons(req: Request, env: Env, user: User, path: string, method: string): Promise<Response> {
+  if (path === "/owner/seasons" && method === "GET") {
+    const { results } = await env.DB.prepare(`SELECT ${SEASON_COLS}, s.name AS server FROM seasons x JOIN servers s ON s.id = x.server_id WHERE s.owner_id = ? ORDER BY x.created_at DESC`)
+      .bind(user.id).all<SeasonRow & { server: string }>();
+    return json({ seasons: results.map((r) => ({ ...seasonOut(r), server: r.server })) });
+  }
+  if (path === "/owner/seasons" && method === "POST") {
+    const b = (await body<SeasonInput>(req)) ?? {};
+    const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(b.serverId ?? "", user.id).first();
+    if (!srv) return fail(400, "Pick one of your servers.");
+    const f = seasonFields(b);
+    if (typeof f === "string") return fail(400, f);
+    const sid = id();
+    await env.DB.prepare("INSERT INTO seasons (id, server_id, name, mode, starts_at, ends_at, open_ended, resets, rewards, on_calendar, announced, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(sid, b.serverId, f.name, f.mode, f.starts_at, f.ends_at, f.open_ended, f.resets, f.rewards, f.on_calendar, b.announce ? 1 : 0, now()).run();
+    return json({ id: sid }, 201);
+  }
+  const one = path.match(/^\/owner\/seasons\/([\w-]+)(\/end)?$/);
+  if (!one) return fail(404, "Not found.");
+  const row = await env.DB.prepare(`SELECT ${SEASON_COLS} FROM seasons x JOIN servers s ON s.id = x.server_id WHERE x.id = ? AND s.owner_id = ?`).bind(one[1], user.id).first<SeasonRow>();
+  if (!row) return fail(404, "Season not found.");
+  if (one[2] && method === "POST") {
+    await env.DB.prepare("UPDATE seasons SET ended_at = ? WHERE id = ?").bind(now(), row.id).run();
+    return json({ ok: true });
+  }
+  if (method === "PATCH") {
+    const b = (await body<SeasonInput>(req)) ?? {};
+    const f = seasonFields(b);
+    if (typeof f === "string") return fail(400, f);
+    await env.DB.prepare("UPDATE seasons SET name = ?, mode = ?, starts_at = ?, ends_at = ?, open_ended = ?, resets = ?, rewards = ?, on_calendar = ?, announced = MAX(announced, ?) WHERE id = ?")
+      .bind(f.name, f.mode, f.starts_at, f.ends_at, f.open_ended, f.resets, f.rewards, f.on_calendar, b.announce ? 1 : 0, row.id).run();
+    return json({ ok: true });
+  }
+  if (method === "DELETE") {
+    await env.DB.prepare("DELETE FROM seasons WHERE id = ?").bind(row.id).run();
+    return json({ ok: true });
+  }
+  return fail(405, "Method not allowed.");
+}
