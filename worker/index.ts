@@ -175,6 +175,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const post = { id: id(), server: (b?.server ?? "Cubiq").slice(0, 40), text, images, attach, at: now(), author: user!.name, mine: true };
     await env.DB.prepare("INSERT INTO posts (id, user_id, server, text, images, attach, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .bind(post.id, user!.id, post.server, text, JSON.stringify(images), attach, post.at).run();
+    await notifyMentions(env, user!, text, `post on ${post.server}`, "/feed");
     return json({ post }, 201);
   }
   const postId = path.match(/^\/posts\/([\w-]+)$/);
@@ -200,6 +201,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const reply = { id: id(), text, at: now(), author: user!.name, mine: true };
     await env.DB.prepare("INSERT INTO replies (id, post_key, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)")
       .bind(reply.id, b.post.slice(0, 80), user!.id, text, reply.at).run();
+    const author = await postAuthor(env, b.post);
+    const link = author ? "/feed" : "/post";
+    await notify(env, author?.user_id, user!.id, { category: "Forum", title: `${user!.name} replied to your post`, detail: `"${text.slice(0, 80)}"`, link });
+    await notifyMentions(env, user!, text, "a reply", link, [author?.user_id]);
     return json({ reply }, 201);
   }
   const replyId = path.match(/^\/replies\/([\w-]+)$/);
@@ -224,7 +229,15 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const b = await body<{ target?: string }>(req);
     if (!b?.target) return fail(400, "Missing target.");
     const del = await env.DB.prepare("DELETE FROM reactions WHERE target = ? AND user_id = ?").bind(b.target, user!.id).run();
-    if (!del.meta.changes) await env.DB.prepare("INSERT INTO reactions (target, user_id, created_at) VALUES (?, ?, ?)").bind(b.target.slice(0, 120), user!.id, now()).run();
+    if (!del.meta.changes) {
+      await env.DB.prepare("INSERT INTO reactions (target, user_id, created_at) VALUES (?, ?, ?)").bind(b.target.slice(0, 120), user!.id, now()).run();
+      const [postKey, kind = "diamond"] = b.target.split(":");
+      const author = await postAuthor(env, postKey);
+      if (author) await notify(env, author.user_id, user!.id, {
+        category: "Forum", title: `${user!.name} reacted ${kind} to your post`, detail: author.text ? `"${author.text.slice(0, 80)}"` : "", link: "/feed",
+        dedupe: `reaction:${b.target}:${user!.id}`,
+      });
+    }
     const r = await env.DB.prepare("SELECT COUNT(*) AS count FROM reactions WHERE target = ?").bind(b.target).first<{ count: number }>();
     return json({ count: r?.count ?? 0, mine: !del.meta.changes });
   }
@@ -242,6 +255,25 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const { results } = await env.DB.prepare("SELECT option, COUNT(*) AS n FROM poll_votes WHERE poll_id = ? GROUP BY option").bind(poll[1]).all<{ option: string; n: number }>();
     const mine = user ? await env.DB.prepare("SELECT option FROM poll_votes WHERE poll_id = ? AND user_id = ?").bind(poll[1], user.id).first<{ option: string }>() : null;
     return json({ counts: Object.fromEntries(results.map((r) => [r.option, r.n])), mine: mine?.option ?? null });
+  }
+
+  // ---------- Notifications ----------
+  if (path === "/notifications" && method === "GET") {
+    if (!user) return fail(401, "Sign in first.");
+    const { results } = await env.DB.prepare("SELECT id, category, title, detail, link, created_at, read_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50")
+      .bind(user.id).all<{ id: string; category: string; title: string; detail: string; link: string; created_at: number; read_at: number | null }>();
+    return json({ notifications: results.map((n) => ({ id: n.id, category: n.category, title: n.title, detail: n.detail, link: n.link, at: n.created_at, unread: !n.read_at })) });
+  }
+  if (path === "/notifications/read" && method === "POST") {
+    if (!user) return fail(401, "Sign in first.");
+    const b = await body<{ ids?: string[] }>(req);
+    if (b?.ids?.length) {
+      const ids = b.ids.slice(0, 100);
+      await env.DB.prepare(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL AND id IN (${ids.map(() => "?").join(",")})`).bind(now(), user.id, ...ids).run();
+    } else {
+      await env.DB.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL").bind(now(), user.id).run();
+    }
+    return json({ ok: true });
   }
 
   // ---------- Direct messages ----------
@@ -330,12 +362,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === "/plugin/link" && method === "POST") {
     const b = await body<{ code?: string; platform?: string; version?: string; address?: string }>(req);
     const code = (b?.code ?? "").trim().toUpperCase();
-    const row = code ? await env.DB.prepare("SELECT id, name FROM servers WHERE link_code = ? AND link_expires_at > ?").bind(code, now())
-      .first<{ id: string; name: string }>() : null;
+    const row = code ? await env.DB.prepare("SELECT id, name, owner_id, slug FROM servers WHERE link_code = ? AND link_expires_at > ?").bind(code, now())
+      .first<{ id: string; name: string; owner_id: string; slug: string }>() : null;
     if (!row) return fail(400, "That code is wrong or has expired. Get a new one on playmn.app.");
     const key = "pmk_" + hex(crypto.getRandomValues(new Uint8Array(24)));
     await env.DB.prepare("UPDATE servers SET link_code = NULL, link_expires_at = NULL, api_key_hash = ?, platform = ?, version = ?, game_address = COALESCE(?, game_address), connected_at = ?, last_seen_at = ? WHERE id = ?")
       .bind(await sha256(key), (b?.platform ?? "").slice(0, 30) || null, (b?.version ?? "").slice(0, 40) || null, (b?.address ?? "").slice(0, 100) || null, now(), now(), row.id).run();
+    await notify(env, row.owner_id, null, { category: "Servers", title: `${row.name} is connected`, detail: `${(b?.version ?? "Plugin")} linked to Playmn`, link: `/server/${row.slug}` });
     return json({ server: { id: row.id, name: row.name }, apiKey: key });
   }
   if (path === "/plugin/heartbeat" && method === "POST") {
@@ -350,6 +383,32 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
 
   return fail(404, "Not found.");
+}
+
+// ---------- Notifications ----------
+
+type NotifyInput = { category: "Forum" | "Servers" | "Ranked" | "Achievements"; title: string; detail?: string; link: string; dedupe?: string };
+
+/** Adds a notification for a user (never for yourself; dedupe keys are kept once). */
+async function notify(env: Env, userId: string | null | undefined, actorId: string | null, n: NotifyInput) {
+  if (!userId || userId === actorId) return;
+  await env.DB.prepare("INSERT OR IGNORE INTO notifications (id, user_id, category, title, detail, link, dedupe, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id(), userId, n.category, n.title.slice(0, 140), (n.detail ?? "").slice(0, 200), n.link, n.dedupe ?? null, now()).run();
+}
+
+/** Notifies each @Name mentioned in a text (up to 5 people). */
+async function notifyMentions(env: Env, actor: User, text: string, where: string, link: string, skip: (string | undefined)[] = []) {
+  const names = [...new Set([...text.matchAll(/@([A-Za-z0-9_]{3,16})/g)].map((m) => m[1].toLowerCase()))].slice(0, 5);
+  for (const name of names) {
+    const u = await env.DB.prepare("SELECT id FROM users WHERE name = ?").bind(name).first<{ id: string }>();
+    if (u && skip.includes(u.id)) continue; // already told about this (e.g. the reply itself)
+    await notify(env, u?.id, actor.id, { category: "Forum", title: `${actor.name} mentioned you`, detail: `"${text.slice(0, 80)}" · ${where}`, link });
+  }
+}
+
+/** The author of a network post, if the key is a real post id. */
+async function postAuthor(env: Env, postKey: string) {
+  return env.DB.prepare("SELECT user_id, text FROM posts WHERE id = ?").bind(postKey).first<{ user_id: string; text: string }>();
 }
 
 // ---------- Direct messages ----------

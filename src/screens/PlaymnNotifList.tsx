@@ -1,17 +1,15 @@
 // Notifications list. Rebuilt from the generated design page with the design's exact styles.
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useStored } from "../lib/store";
 
-import { NOTIFS, CATS, type Cat } from "../data/notifications";
+import { CATS, type Cat } from "../data/notifications";
+import { useNotifications } from "../lib/notifications";
 
 export default function PlaymnNotifList() {
   const [cat, setCat] = useState<Cat>("All");
-  const [read, setRead] = useStored<string[]>("notifs:read", []);
-  const shown = NOTIFS.filter((n) => cat === "All" || n.cat === cat);
-  const unread = NOTIFS.filter((n) => n.unread && !read.includes(n.id)).length;
-  const markRead = (id: string) => { if (!read.includes(id)) setRead([...read, id]); };
-  const markAll = () => setRead(NOTIFS.map((n) => n.id));
+  const { items, markRead, markAll } = useNotifications();
+  const shown = items.filter((n) => cat === "All" || n.cat === cat);
+  const unread = items.filter((n) => n.unread).length;
 
   return (
     <>
@@ -24,7 +22,7 @@ export default function PlaymnNotifList() {
         return (
           <div key={group}><div style={{fontSize: "13px", color: "#8E8E96", margin: "18px 0 6px"}}>{group}</div>
             {items.map((n) => {
-              const isUnread = n.unread && !read.includes(n.id);
+              const isUnread = n.unread;
               return (
                 <Link key={n.id} to={n.to} onClick={() => markRead(n.id)} style={{display: "flex", alignItems: "center", gap: "14px", padding: "14px 12px", borderRadius: "12px", background: isUnread ? "#4F5BEA10" : "transparent", color: "#EDEDEF", textDecoration: "none"}}>
                   {n.icon ? <img src={n.icon} alt="" aria-hidden="true" width="30" height="30" style={{width: "30px", height: "30px", flex: "none", imageRendering: "pixelated"}} /> : <span style={{width: "30px", height: "30px", display: "flex", alignItems: "center", justifyContent: "center"}}><svg width="20" height="20" viewBox="0 0 24 24" fill="#8E8E96" style={{color: "#8E8E96", flex: "none"}} aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 4v-4H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" /></svg></span>}
@@ -35,7 +33,7 @@ export default function PlaymnNotifList() {
           </div>
         );
       })}
-      {shown.length === 0 && <div style={{marginTop: "24px", fontSize: "14px", color: "#8E8E96"}}>No notifications here.</div>}
+      {shown.length === 0 && <div style={{marginTop: "24px", fontSize: "14px", color: "#8E8E96"}}>{items.length ? "No notifications here." : "Nothing yet. Replies, reactions, mentions and server updates show up here."}</div>}
     </section></div>{" "}
     </>
   );

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { CONVOS } from "../data/messages";
-import { NOTIFS } from "../data/notifications";
+import { useNotifications } from "../lib/notifications";
 import { loginPath, logOut, useSession } from "../lib/session";
 import { useStored } from "../lib/store";
 
@@ -37,8 +37,8 @@ function Badge({ n }: { n: number }) {
 
 function Notifications() {
   const { open, setOpen, ref } = useDropdown();
-  const [read, setRead] = useStored<string[]>("notifs:read", []);
-  const unread = NOTIFS.filter((n) => n.unread && !read.includes(n.id));
+  const { items, markRead, markAll } = useNotifications();
+  const unread = items.filter((n) => n.unread);
   return (
     <div ref={ref} style={{position: "relative"}}>
       <button type="button" aria-label={`Notifications${unread.length ? `, ${unread.length} unread` : ""}`} aria-expanded={open} onClick={() => setOpen(!open)} style={iconBtn}>
@@ -47,11 +47,12 @@ function Notifications() {
       </button>
       {open && (
         <div role="dialog" aria-label="Notifications" className="pop" style={{...menu, width: "380px"}}>
-          <div style={{height: "52px", padding: "0 18px", display: "flex", alignItems: "center", fontSize: "15px", fontWeight: "700"}}><span style={{flex: "1"}}>Notifications</span><button type="button" onClick={() => setRead(NOTIFS.map((n) => n.id))} style={{fontSize: "13px", fontWeight: "400", color: "#4F5BEA", border: "0", background: "transparent", padding: "0", cursor: "pointer"}}>Mark all read</button></div>
-          {NOTIFS.slice(0, 5).map((n) => {
-            const isUnread = n.unread && !read.includes(n.id);
+          <div style={{height: "52px", padding: "0 18px", display: "flex", alignItems: "center", fontSize: "15px", fontWeight: "700"}}><span style={{flex: "1"}}>Notifications</span><button type="button" onClick={markAll} style={{fontSize: "13px", fontWeight: "400", color: "#4F5BEA", border: "0", background: "transparent", padding: "0", cursor: "pointer"}}>Mark all read</button></div>
+          {items.length === 0 && <div style={{padding: "18px", borderTop: "1px solid #222226", fontSize: "13px", color: "#8E8E96"}}>Nothing yet. Replies, reactions and mentions show up here.</div>}
+          {items.slice(0, 5).map((n) => {
+            const isUnread = n.unread;
             return (
-              <Link key={n.id} to={n.to} onClick={() => { if (!read.includes(n.id)) setRead([...read, n.id]); }} style={{padding: "12px 18px", display: "flex", gap: "12px", borderTop: "1px solid #222226", background: isUnread ? "#4F5BEA14" : "transparent", color: "#EDEDEF", textDecoration: "none"}}>
+              <Link key={n.id} to={n.to} onClick={() => { if (n.unread) markRead(n.id); }} style={{padding: "12px 18px", display: "flex", gap: "12px", borderTop: "1px solid #222226", background: isUnread ? "#4F5BEA14" : "transparent", color: "#EDEDEF", textDecoration: "none"}}>
                 {n.icon ? <img alt="" src={n.icon} width="32" height="32" style={{width: "32px", height: "32px", flex: "none", imageRendering: "pixelated"}} /> : <span style={{width: "32px", height: "32px", flex: "none", borderRadius: "8px", background: "#222226"}} />}
                 <div style={{flex: "1", fontSize: "13px", lineHeight: "1.45"}}><b>{n.title}</b><div style={{fontSize: "12px", color: "#8E8E96"}}>{n.detail}</div><div style={{marginTop: "2px", fontSize: "12px", color: "#8E8E96"}}>{n.time}</div></div>
                 {isUnread && <span style={{width: "8px", height: "8px", marginTop: "6px", borderRadius: "50%", background: "#4F5BEA"}} />}
