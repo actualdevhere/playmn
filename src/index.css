@@ -25,3 +25,85 @@ body { margin: 0; background: #0a0a0b; }
   .server-stats { grid-template-columns: 1fr 1fr !important; }
   .server-cols { grid-template-columns: 1fr !important; }
 }
+
+/* ───────────── Polish & motion ───────────── */
+
+/* Keep the page from shifting sideways when a scrollbar appears or disappears. */
+html { scrollbar-gutter: stable; background: #0a0a0b; }
+body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+::selection { background: #4f5bea66; }
+:focus-visible { outline: 2px solid #4f5bea; outline-offset: 2px; border-radius: 6px; }
+
+/* Sticky, softly blurred network header. */
+.pm-sticky {
+  position: sticky; top: 0; z-index: 40;
+  background: rgba(10, 10, 11, .78);
+  -webkit-backdrop-filter: saturate(140%) blur(14px); backdrop-filter: saturate(140%) blur(14px);
+  border-bottom: 1px solid transparent;
+  transition: border-color .2s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Page enter */
+  .page-enter { animation: page-in .32s cubic-bezier(.2, .7, .2, 1) both; }
+  @keyframes page-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  /* Dropdowns and dialogs */
+  .pop { animation: pop-in .16s cubic-bezier(.2, .7, .2, 1) both; transform-origin: top right; }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
+  .backdrop { animation: fade-in .18s ease-out both; }
+  .backdrop > * { animation: dialog-in .24s cubic-bezier(.2, .7, .2, 1) both; }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes dialog-in { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+
+  /* Lists appear with a short stagger: feed posts, server rows, cards, settings rows. */
+  .page-enter article,
+  .page-enter [style*="border-top: 1px solid rgb(34, 34, 38)"],
+  .page-enter [style*="border-radius: 16px"],
+  .page-enter [style*="border-radius: 18px"] { animation: rise-in .4s cubic-bezier(.2, .7, .2, 1) both; }
+  .page-enter :nth-child(2 of article, [style*="border-top: 1px solid rgb(34, 34, 38)"]) { animation-delay: .03s; }
+  .page-enter :nth-child(3 of article, [style*="border-top: 1px solid rgb(34, 34, 38)"]) { animation-delay: .06s; }
+  .page-enter :nth-child(4 of article, [style*="border-top: 1px solid rgb(34, 34, 38)"]) { animation-delay: .09s; }
+  .page-enter :nth-child(5 of article, [style*="border-top: 1px solid rgb(34, 34, 38)"]) { animation-delay: .12s; }
+  .page-enter :nth-child(n+6 of article, [style*="border-top: 1px solid rgb(34, 34, 38)"]) { animation-delay: .15s; }
+  @keyframes rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  /* Interactive elements ease between states. */
+  a, button, [role="tab"], [role="switch"], [role="radio"] {
+    transition: background-color .16s ease, color .16s ease, box-shadow .16s ease, filter .16s ease, opacity .16s ease, transform .16s cubic-bezier(.2, .7, .2, 1);
+  }
+  button:not(:disabled):active, a[style*="height: 44px"]:active, a[style*="height: 48px"]:active, a[style*="height: 38px"]:active { transform: scale(.97); }
+
+  /* Cover images zoom a touch when their card or row is hovered. */
+  a img[style*="object-fit: cover"], [style*="overflow: hidden"] > img[style*="object-fit: cover"] { transition: transform .5s cubic-bezier(.2, .7, .2, 1); }
+  a:hover img[style*="object-fit: cover"],
+  [style*="border-radius: 16px"]:hover > [style*="overflow: hidden"] > img[style*="object-fit: cover"],
+  [style*="border-radius: 18px"]:hover img[style*="object-fit: cover"] { transform: scale(1.05); }
+
+  /* Cards lift on hover. */
+  a[style*="border-radius: 18px"], a[style*="border-radius: 16px"], div[style*="border-radius: 16px; overflow: hidden"] {
+    transition: transform .22s cubic-bezier(.2, .7, .2, 1), box-shadow .22s, background-color .16s;
+  }
+  a[style*="border-radius: 18px"]:hover, a[style*="border-radius: 16px"]:hover, div[style*="border-radius: 16px; overflow: hidden"]:hover {
+    transform: translateY(-3px); box-shadow: 0 14px 34px rgba(0, 0, 0, .45);
+  }
+}
+
+/* Primary (accent) buttons brighten; dark buttons lighten. */
+a[style*="background: rgb(79, 91, 234)"]:hover, button[style*="background: rgb(79, 91, 234)"]:not(:disabled):hover { filter: brightness(1.12); box-shadow: 0 6px 20px rgba(79, 91, 234, .35); }
+a[style*="background: rgb(25, 25, 28)"]:hover, button[style*="background: rgb(25, 25, 28)"]:not(:disabled):hover,
+a[style*="background: rgb(34, 34, 38)"]:hover, button[style*="background: rgb(34, 34, 38)"]:not(:disabled):hover { filter: brightness(1.25); }
+a[style*="background: rgb(88, 101, 242)"]:hover, button[style*="background: rgb(88, 101, 242)"]:hover { filter: brightness(1.1); }
+
+/* Quiet items (menu links, tabs, chips) get a soft hover background. */
+nav a[style*="background: transparent"]:hover, aside a[style*="background: transparent"]:hover,
+button[style*="background: transparent"][style*="border-radius"]:hover:not([role="radio"]) { background: rgba(255, 255, 255, .05) !important; color: #ededef !important; }
+
+/* Rows in lists highlight on hover. */
+.page-enter [style*="border-top: 1px solid rgb(34, 34, 38)"][style*="display: flex"]:hover { background: rgba(255, 255, 255, .02) !important; }
+
+/* Online dots breathe gently. */
+@media (prefers-reduced-motion: no-preference) {
+  span[style*="border-radius: 50%"][style*="background: rgb(74, 222, 128)"] { animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, .45); } 50% { box-shadow: 0 0 0 4px rgba(74, 222, 128, 0); } }
+}

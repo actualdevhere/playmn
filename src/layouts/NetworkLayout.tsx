@@ -8,8 +8,6 @@ import { useStored } from "../lib/store";
 // The Playmn network app frame: the design's page frame and header, shared by every network page.
 
 const NAV = [["/", "Servers"], ["/ranked", "Ranked"], ["/tiers", "Tiers"], ["/season", "Seasons"], ["/events", "Events"], ["/feed", "Forum"]] as const;
-// Pages whose design uses the wider frame.
-const WIDE = ["/feed", "/composer", "/post", "/server"];
 const AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
 const iconBtn: CSSProperties = {position: "relative", width: "38px", height: "38px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", background: "#121214", border: "0", cursor: "pointer", padding: "0"};
 const menu: CSSProperties = {position: "absolute", top: "48px", right: "0", zIndex: 50, borderRadius: "18px", background: "#19191C", boxShadow: "0 20px 50px rgba(0,0,0,.6), inset 0 0 0 1px #222226", overflow: "hidden"};
@@ -48,7 +46,7 @@ function Notifications() {
         <Badge n={unread.length} />
       </button>
       {open && (
-        <div role="dialog" aria-label="Notifications" style={{...menu, width: "380px"}}>
+        <div role="dialog" aria-label="Notifications" className="pop" style={{...menu, width: "380px"}}>
           <div style={{height: "52px", padding: "0 18px", display: "flex", alignItems: "center", fontSize: "15px", fontWeight: "700"}}><span style={{flex: "1"}}>Notifications</span><button type="button" onClick={() => setRead(NOTIFS.map((n) => n.id))} style={{fontSize: "13px", fontWeight: "400", color: "#4F5BEA", border: "0", background: "transparent", padding: "0", cursor: "pointer"}}>Mark all read</button></div>
           {NOTIFS.slice(0, 5).map((n) => {
             const isUnread = n.unread && !read.includes(n.id);
@@ -80,7 +78,7 @@ function Account() {
         <img src={AVATAR} alt="" width="34" height="34" style={{width: "34px", height: "34px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} />{user?.name ?? ""}
       </button>
       {open && (
-        <div role="menu" style={{...menu, width: "220px"}}>
+        <div role="menu" className="pop" style={{...menu, width: "220px"}}>
           <Link role="menuitem" to="/identity" style={{...menuItem, borderTop: "0"}}>Profile</Link>
           <Link role="menuitem" to="/edit-profile" style={{...menuItem, borderTop: "1px solid #222226"}}>Settings</Link>
           <Link role="menuitem" to="/owner" style={{...menuItem, borderTop: "1px solid #222226"}}>Server dashboard</Link>
@@ -129,14 +127,16 @@ export function NetworkHeader() {
 
 export default function NetworkLayout({ children }: { children?: ReactNode }) {
   const { pathname } = useLocation();
-  const wide = WIDE.includes(pathname) || pathname.startsWith("/server/");
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return (
     <div style={{width: "100%", minHeight: "100vh", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF"}}>
       <style>{"body{margin:0;background:#0A0A0B} a{color:#4F5BEA} a:hover{color:#FF6B6F} button{font-family:inherit}"}</style>
-      <div className="pm-frame" style={{maxWidth: wide ? "1320px" : "1240px", margin: "0 auto", padding: wide ? "0 32px 64px" : "0 40px 64px"}}>
-        <NetworkHeader />
-        {children ?? <Outlet />}
+      {/* One width for every page, so the header and content never jump between pages. */}
+      <div className="pm-sticky">
+        <div className="pm-frame" style={{maxWidth: "1240px", margin: "0 auto", padding: "0 40px"}}><NetworkHeader /></div>
+      </div>
+      <div className="pm-frame" style={{maxWidth: "1240px", margin: "0 auto", padding: "0 40px 64px"}}>
+        <div key={pathname === "/composer" ? "/feed" : pathname} className="page-enter">{children ?? <Outlet />}</div>
       </div>
     </div>
   );
