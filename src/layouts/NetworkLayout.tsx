@@ -80,7 +80,7 @@ function Account() {
       </button>
       {open && (
         <div role="menu" className="pop" style={{...menu, width: "220px"}}>
-          <Link role="menuitem" to="/identity" style={{...menuItem, borderTop: "0"}}>Profile</Link>
+          <Link role="menuitem" to={user ? `/u/${user.name}` : "/identity"} style={{...menuItem, borderTop: "0"}}>Your profile</Link>
           <Link role="menuitem" to="/edit-profile" style={{...menuItem, borderTop: "1px solid #222226"}}>Settings</Link>
           <Link role="menuitem" to="/owner" style={{...menuItem, borderTop: "1px solid #222226"}}>Server dashboard</Link>
           <Link role="menuitem" to="/setup" style={{...menuItem, borderTop: "1px solid #222226"}}>Add your server</Link>

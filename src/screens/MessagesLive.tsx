@@ -1,6 +1,6 @@
 // Real direct messages (signed in), in the design's Messages styles. Checks for new messages every few seconds.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
 
@@ -110,7 +110,7 @@ export default function MessagesLive() {
           </form>
         ) : (
           <>
-            <div style={{display: "flex", alignItems: "center", gap: "12px", paddingBottom: "14px", borderBottom: "1px solid #19191C"}}><img src={avatar(convo.avatar).src} alt="" width="40" height="40" style={{width: "40px", height: "40px", flex: "none", borderRadius: "4px", ...avatar(convo.avatar).style}} /><div style={{flex: "1"}}><div style={{fontSize: "15px", fontWeight: "600"}}>{convo.with}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>Playmn player</div></div></div>
+            <div style={{display: "flex", alignItems: "center", gap: "12px", paddingBottom: "14px", borderBottom: "1px solid #19191C"}}><img src={avatar(convo.avatar).src} alt="" width="40" height="40" style={{width: "40px", height: "40px", flex: "none", borderRadius: "4px", ...avatar(convo.avatar).style}} /><div style={{flex: "1"}}><div style={{fontSize: "15px", fontWeight: "600"}}>{convo.with}</div><Link to={`/u/${convo.with}`} style={{fontSize: "12px", color: "#8E8E96"}}>View profile</Link></div></div>
             <div style={{flex: "1", display: "flex", flexDirection: "column", gap: "12px", minHeight: "0", overflowY: "auto"}}>
               <div style={{flex: "1"}} />
               {messages.map((m, i) => (

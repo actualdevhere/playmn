@@ -260,6 +260,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ counts: Object.fromEntries(results.map((r) => [r.option, r.n])), mine: mine?.option ?? null });
   }
 
+  // ---------- Public profiles ----------
+  const prof = path.match(/^\/users\/([A-Za-z0-9_]{1,16})$/);
+  if (prof && method === "GET") return publicProfile(env, prof[1], user);
+
   // ---------- Notifications ----------
   if (path === "/notifications" && method === "GET") {
     if (!user) return fail(401, "Sign in first.");
@@ -390,6 +394,54 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
 
   return fail(404, "Not found.");
+}
+
+// ---------- Public profiles ----------
+
+type SavedProfile = {
+  name?: string; handle?: string; bio?: string; banner?: string | null; bannerColor?: string; avatar?: string;
+  links?: Record<string, string>; showOnline?: boolean; featured?: string;
+};
+const SKIN = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
+const BANNER = "/blob/7a8e310191519f54957ac5f25b177bbd.jpg";
+
+async function publicProfile(env: Env, name: string, viewer: User | null) {
+  const u = await env.DB.prepare(`SELECT id, name, created_at, discord_id, discord_name, discord_avatar, discord_banner,
+      (SELECT MAX(created_at) FROM sessions s WHERE s.user_id = users.id) AS seen FROM users WHERE name = ?`).bind(name)
+    .first<{ id: string; name: string; created_at: number; discord_id: string | null; discord_name: string | null; discord_avatar: string | null; discord_banner: string | null; seen: number | null }>();
+  if (!u) return fail(404, "No Playmn player with that name.");
+  const kv = await env.DB.prepare("SELECT value FROM user_kv WHERE user_id = ? AND key = 'profile'").bind(u.id).first<{ value: string }>();
+  let p: SavedProfile = {};
+  try { p = kv ? JSON.parse(kv.value) : {}; } catch { /* keep defaults */ }
+  const links = Object.fromEntries(Object.entries(p.links ?? {}).filter(([k, v]) => ["YouTube", "Twitch", "TikTok"].includes(k) && typeof v === "string" && v.trim()).map(([k, v]) => [k, v.trim().slice(0, 120)]));
+  const [owned, staffOf, posts] = await Promise.all([
+    env.DB.prepare("SELECT name, slug, logo, accent FROM servers WHERE owner_id = ? AND connected_at IS NOT NULL ORDER BY created_at").bind(u.id).all<{ name: string; slug: string; logo: string | null; accent: string }>(),
+    env.DB.prepare(`SELECT s.name, s.slug, s.logo, s.accent, t.role FROM team_members t JOIN servers s ON s.owner_id = t.owner_id AND (t.server_id IS NULL OR t.server_id = s.id)
+      WHERE t.user_id = ? AND s.connected_at IS NOT NULL ORDER BY s.name`).bind(u.id).all<{ name: string; slug: string; logo: string | null; accent: string; role: string }>(),
+    env.DB.prepare("SELECT id, server, text, created_at AS at FROM posts WHERE user_id = ? ORDER BY created_at DESC LIMIT 5").bind(u.id).all<{ id: string; server: string; text: string; at: number }>(),
+  ]);
+  const postCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE user_id = ?").bind(u.id).first<{ n: number }>();
+  const online = p.showOnline !== false && !!u.seen && now() - u.seen < 15 * 60_000;
+  return json({ profile: {
+    name: u.name,
+    displayName: (p.name ?? "").trim().slice(0, 32) || u.name,
+    handle: (p.handle ?? "").replace(/[^a-z0-9_]/g, "").slice(0, 20) || u.name.toLowerCase(),
+    bio: (p.bio ?? "").slice(0, 160),
+    links,
+    avatar: p.avatar || avatarOf(u) || SKIN,
+    banner: p.banner === null ? null : p.banner || discordImage("banners", u.discord_id, u.discord_banner, 600) || BANNER,
+    bannerColor: p.bannerColor ?? "#1E2A4A",
+    discord: u.discord_name,
+    joinedAt: u.created_at,
+    online,
+    servers: [
+      ...owned.results.map((sv) => ({ ...sv, role: "Owner" })),
+      ...staffOf.results.filter((sv) => !owned.results.some((o) => o.slug === sv.slug)),
+    ],
+    posts: posts.results,
+    postCount: postCount?.n ?? 0,
+    you: viewer?.id === u.id,
+  } });
 }
 
 // ---------- Team ----------

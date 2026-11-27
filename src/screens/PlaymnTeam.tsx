@@ -1,6 +1,6 @@
 // Owner dashboard: team. Built from the design's Team page (exact styles), with real members.
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { listServers, type OwnedServer } from "../data/owner";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
@@ -65,7 +65,7 @@ export default function PlaymnTeam() {
         <div style={{height: "44px", padding: "0 20px", display: "grid", gridTemplateColumns: GRID, alignItems: "center", fontSize: "12px", color: "#8E8E96"}}><span>{"Member"}</span><span>{"Role"}</span><span>{"Access"}</span><span>{"Last seen"}</span><span /></div>
         {members?.map((m) => (
           <div key={m.id} style={{minHeight: "60px", padding: "0 20px", display: "grid", gridTemplateColumns: GRID, alignItems: "center", gap: "8px", fontSize: "14px", borderTop: "1px solid #19191C"}}>
-            <span style={{display: "flex", alignItems: "center", gap: "10px", minWidth: "0"}}><img src={avatar(m.avatar).src} alt="" width="32" height="32" style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", ...avatar(m.avatar).style}} /><span style={{overflow: "hidden", textOverflow: "ellipsis"}}>{m.name}{m.you ? " (you)" : ""}</span></span>
+            <span style={{display: "flex", alignItems: "center", gap: "10px", minWidth: "0"}}><img src={avatar(m.avatar).src} alt="" width="32" height="32" style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", ...avatar(m.avatar).style}} /><Link to={`/u/${m.name}`} style={{overflow: "hidden", textOverflow: "ellipsis", color: "#EDEDEF", textDecoration: "none"}}>{m.name}{m.you ? " (you)" : ""}</Link></span>
             <span>{m.role === "Owner"
               ? <span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: `${ROLE_COLOR.Owner}22`, color: ROLE_COLOR.Owner, fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>{"Owner"}</span>
               : <select aria-label={`Role for ${m.name}`} value={m.role} onChange={(e) => update(m, { role: e.target.value })} style={{...small, color: ROLE_COLOR[m.role]}}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>}</span>

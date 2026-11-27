@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { Link } from "react-router-dom";
 import { ago, type ApiPost } from "../data/posts";
 import { avatar } from "../lib/avatar";
 import { Reaction } from "./social";
@@ -13,9 +14,9 @@ export function MyPostCard({ p, onDelete, style }: { p: ApiPost; onDelete: () =>
   return (
     <article style={{padding: "16px 0", background: "transparent", display: "flex", flexDirection: "column", gap: "14px", borderRadius: "0", borderTop: "1px solid #222226", ...style}}>
       <div style={{display: "flex", alignItems: "center", gap: "10px"}}>
-        <img alt="" height="36" src={avatar(p.avatar).src} style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...avatar(p.avatar).style}} width="36" />
+        <Link to={`/u/${p.author}`} aria-label={`${p.author}'s profile`} style={{display: "flex"}}><img alt="" height="36" src={avatar(p.avatar).src} style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...avatar(p.avatar).style}} width="36" /></Link>
         <div style={{flex: "1", minWidth: "0"}}>
-          <div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}>{p.author}{p.mine && <TierBadge tier="LT2" />}</div>
+          <div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}><Link to={`/u/${p.author}`} style={{color: "inherit", textDecoration: "none"}}>{p.author}</Link>{p.mine && <TierBadge tier="LT2" />}</div>
           <div style={{marginTop: "3px", display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#8E8E96"}}>
             <span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#222226", fontSize: "11px", fontWeight: "600", color: "#8E8E96", display: "inline-flex", alignItems: "center", gap: "5px"}}>{p.server}</span>
             <span>{ago(p.at)}</span>

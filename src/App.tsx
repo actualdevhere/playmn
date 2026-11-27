@@ -14,6 +14,7 @@ import { routes } from "./routes";
 const Feed = lazy(() => import("./screens/PlaymnFeed"));
 const Login = lazy(() => import("./screens/Login"));
 const ServerPage = lazy(() => import("./screens/ServerPage"));
+const ProfilePage = lazy(() => import("./screens/ProfilePage"));
 
 // Every board from the design, by name, for browsing the whole design.
 function AllPages() {
@@ -50,6 +51,7 @@ export default function App() {
             {/* New post opens as a dialog over the feed. */}
             <Route path="/composer" element={<Feed />} />
             <Route path="/server/:slug" element={<ServerPage />} />
+            <Route path="/u/:name" element={<ProfilePage />} />
             {routes.filter((r) => r.layout === "network").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
           <Route element={<OwnerLayout />}>
