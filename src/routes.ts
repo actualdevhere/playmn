@@ -120,6 +120,6 @@ export const routes = [
   { path: "/admin/trusted", title: "Super-admin \u00b7 trusted mods", Page: lazy(() => import("./pages/PlaymnSATrusted")) },
   { path: "/phones6", title: "Phones \u00b7 Playmn ID & settings", Page: lazy(() => import("./pages/PlaymnPhones6")) },
   { path: "/bridge", title: "Chat bridge", Page: lazy(() => import("./pages/PlaymnBridge")) },
-  { path: "/skin", title: "Settings \u00b7 skin", Page: lazy(() => import("./pages/PlaymnSkin")) },
+  { path: "/skin", title: "Settings \u00b7 skin", Page: lazy(() => import("./screens/PlaymnSkin")) },
   { path: "/skin-more", title: "Skins \u00b7 in game & phone", Page: lazy(() => import("./pages/PlaymnSkinMore")) },
 ];
