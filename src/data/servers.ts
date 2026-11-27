@@ -17,6 +17,8 @@ export type Server = {
   /** One of the design's sample servers, not a real one. */
   example?: boolean;
   accent?: string;
+  /** Real servers: address of their page, /server/<slug>. */
+  slug?: string;
 };
 
 const night = "/blob/7a8e310191519f54957ac5f25b177bbd.jpg";
@@ -34,7 +36,7 @@ const DESIGN: Server[] = [
 
 export const exampleServers: Server[] = DESIGN.map((s) => ({ ...s, example: true, live: true }));
 
-type ApiServer = { id: string; name: string; slug: string; accent: string; logo: string | null; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number };
+export type ApiServer = { id: string; name: string; slug: string; accent: string; logo: string | null; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number; tags: string[]; description: string; createdAt: number; owner?: string };
 
 /** Connected servers from the API, shaped like list entries. */
 export async function loadRealServers(): Promise<Server[]> {
@@ -44,7 +46,7 @@ export async function loadRealServers(): Promise<Server[]> {
   return servers.map((s, i) => ({
     name: s.name, logo: s.logo ?? undefined, accent: s.accent,
     cover: i % 2 ? day : night, coverPos: i % 2 ? "60% 40%" : "center 60%",
-    tags: [], version: s.version?.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? "Java",
+    slug: s.slug, tags: s.tags ?? [], version: s.version?.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? "Java",
     online: s.playersOnline, players: null, live: s.online,
     ip: s.gameAddress ?? `${s.slug}.playmn.app`,
   }));

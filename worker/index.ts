@@ -229,6 +229,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ servers: results.map(publicServer) });
   }
 
+  const pub = path.match(/^\/servers\/([a-z0-9-]{1,30})$/);
+  if (pub && method === "GET") {
+    const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL`)
+      .bind(pub[1]).first<ServerRow & { owner: string }>();
+    if (!row) return fail(404, "Server not found.");
+    return json({ server: { ...publicServer(row), owner: row.owner } });
+  }
+
   // ---------- Owner dashboard: servers ----------
   if (path.startsWith("/owner/")) {
     if (!user) return fail(401, "Sign in first.");
@@ -237,7 +245,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       return json({ servers: results.map(publicServer) });
     }
     if (path === "/owner/servers" && method === "POST") {
-      const b = await body<{ name?: string; accent?: string; logo?: string | null; slug?: string }>(req);
+      const b = await body<{ name?: string; accent?: string; logo?: string | null; slug?: string; tags?: string[]; description?: string }>(req);
       const name = (b?.name ?? "").trim().slice(0, 32);
       if (name.length < 2) return fail(400, "Give your server a name.");
       const slug = slugify(b?.slug || name);
@@ -250,9 +258,11 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const logo = validLogo(b?.logo);
       if (logo === false) return fail(400, "Logos must be PNG, JPG or WebP under 200 KB.");
       const server = { id: id(), name, slug, accent: validAccent(b?.accent), logo };
-      await env.DB.prepare("INSERT INTO servers (id, owner_id, name, slug, accent, logo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .bind(server.id, user.id, name, slug, server.accent, logo, now()).run();
-      return json({ server: { ...server, connected: false, playersOnline: 0, online: false } }, 201);
+      const tags = validTags(b?.tags);
+      const description = (b?.description ?? "").trim().slice(0, 300);
+      await env.DB.prepare("INSERT INTO servers (id, owner_id, name, slug, accent, logo, tags, description, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(server.id, user.id, name, slug, server.accent, logo, JSON.stringify(tags), description, now()).run();
+      return json({ server: { ...server, tags, description, connected: false, playersOnline: 0, online: false } }, 201);
     }
     const one = path.match(/^\/owner\/servers\/([\w-]+)(\/link-code)?$/);
     if (one) {
@@ -266,14 +276,16 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       }
       if (!one[2] && method === "GET") return json({ server: publicServer(row) });
       if (!one[2] && method === "PATCH") {
-        const b = await body<{ name?: string; accent?: string; logo?: string | null; gameAddress?: string }>(req);
+        const b = await body<{ name?: string; accent?: string; logo?: string | null; gameAddress?: string; tags?: string[]; description?: string }>(req);
         const name = b?.name !== undefined ? b.name.trim().slice(0, 32) : row.name;
         if (name.length < 2) return fail(400, "Give your server a name.");
         const logo = b?.logo !== undefined ? validLogo(b.logo) : row.logo;
         if (logo === false) return fail(400, "Logos must be PNG, JPG or WebP under 200 KB.");
         const address = b?.gameAddress !== undefined ? b.gameAddress.trim().slice(0, 100) || null : row.game_address;
-        await env.DB.prepare("UPDATE servers SET name = ?, accent = ?, logo = ?, game_address = ? WHERE id = ?")
-          .bind(name, b?.accent !== undefined ? validAccent(b.accent) : row.accent, logo, address, row.id).run();
+        const tags = b?.tags !== undefined ? JSON.stringify(validTags(b.tags)) : row.tags;
+        const description = b?.description !== undefined ? b.description.trim().slice(0, 300) : row.description;
+        await env.DB.prepare("UPDATE servers SET name = ?, accent = ?, logo = ?, game_address = ?, tags = ?, description = ? WHERE id = ?")
+          .bind(name, b?.accent !== undefined ? validAccent(b.accent) : row.accent, logo, address, tags, description, row.id).run();
         const updated = await env.DB.prepare(`SELECT ${SERVER_COLS} FROM servers WHERE id = ?`).bind(row.id).first<ServerRow>();
         return json({ server: publicServer(updated!) });
       }
@@ -316,8 +328,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 type ServerRow = {
   id: string; name: string; slug: string; accent: string; logo: string | null; game_address: string | null;
   platform: string | null; version: string | null; connected_at: number | null; last_seen_at: number | null; players_online: number;
+  tags: string; description: string; created_at: number;
 };
-const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online";
+const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online, tags, description, created_at";
+const GENRES = ["Survival", "PvP", "SMP", "Skyblock", "Bedwars", "Faction", "Economy", "Minigames", "Creative", "Practice"];
 const RESERVED = new Set(["www", "api", "app", "admin", "mc", "play", "playmn", "support", "help", "status", "mail"]);
 const ACCENTS = ["#4F5BEA", "#10B981", "#EF4444", "#8B5CF6", "#F59E0B", "#EDEDEF"];
 
@@ -327,7 +341,12 @@ function publicServer(r: ServerRow) {
   return {
     id: r.id, name: r.name, slug: r.slug, accent: r.accent, logo: r.logo, gameAddress: r.game_address,
     platform: r.platform, version: r.version, connected: !!r.connected_at, online, playersOnline: online ? r.players_online : 0,
+    tags: JSON.parse(r.tags || "[]") as string[], description: r.description, createdAt: r.created_at,
   };
+}
+/** Up to 3 genres from the known list. */
+function validTags(tags: unknown): string[] {
+  return Array.isArray(tags) ? [...new Set(tags.filter((t): t is string => GENRES.includes(t as string)))].slice(0, 3) : [];
 }
 function slugify(s: string) {
   return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);

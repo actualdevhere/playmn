@@ -11,13 +11,13 @@ function ServerRow({ sv, rank }: { sv: Server; rank: number }) {
   return (
     <div style={{padding: "12px 0", background: "transparent", textDecoration: "none", color: "#EDEDEF", display: "flex", alignItems: "center", gap: "18px", borderRadius: "0", borderTop: "1px solid #222226"}}>
       <span style={{width: "28px", textAlign: "center", fontSize: "16px", fontWeight: "800", color: "#8E8E96"}}>{rank}</span>
-      <Link to="/server" aria-label={`${sv.name} server page`} style={{position: "relative", width: "220px", height: "96px", flex: "none", borderRadius: "12px", overflow: "hidden"}}><img alt="" aria-hidden="true" src={sv.cover} style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover", objectPosition: sv.coverPos}} /></Link>
+      <Link to={sv.slug ? `/server/${sv.slug}` : "/server"} aria-label={`${sv.name} server page`} style={{position: "relative", width: "220px", height: "96px", flex: "none", borderRadius: "12px", overflow: "hidden"}}><img alt="" aria-hidden="true" src={sv.cover} style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover", objectPosition: sv.coverPos}} /></Link>
       {sv.logo
         ? <img alt={`${sv.name} logo`} height="48" src={sv.logo} style={{width: "48px", height: "48px", flex: "none", objectFit: "contain"}} width="48" />
         : <span style={{width: "48px", height: "48px", flex: "none", borderRadius: "12px", background: sv.accent ?? "#222226", color: sv.accent === "#EDEDEF" ? "#0A0A0B" : "#EDEDEF", fontSize: "20px", fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{sv.name[0].toUpperCase()}</span>}
       <div style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "8px"}}>
         <div style={{display: "flex", alignItems: "center", gap: "8px"}}>
-          <Link to="/server" style={{fontSize: "18px", fontWeight: "700", color: "#EDEDEF", textDecoration: "none"}}>{sv.name}</Link>
+          <Link to={sv.slug ? `/server/${sv.slug}` : "/server"} style={{fontSize: "18px", fontWeight: "700", color: "#EDEDEF", textDecoration: "none"}}>{sv.name}</Link>
           {sv.example && <span title="A sample server from the design" style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#19191C", color: "#8E8E96", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>Example</span>}
           {sv.verified && <span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#4F5BEA22", color: "#4F5BEA", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>Verified</span>}
         </div>

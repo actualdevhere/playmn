@@ -4,7 +4,10 @@ import { api } from "../lib/api";
 export type OwnedServer = {
   id: string; name: string; slug: string; accent: string; logo: string | null; gameAddress: string | null;
   platform?: string | null; version?: string | null; connected: boolean; online: boolean; playersOnline: number;
+  tags: string[]; description: string; createdAt?: number;
 };
+/** Genres an owner can pick (up to 3); matches the API. */
+export const GENRES = ["Survival", "PvP", "SMP", "Skyblock", "Bedwars", "Faction", "Economy", "Minigames", "Creative", "Practice"];
 export const ACCENTS = ["#4F5BEA", "#10B981", "#EF4444", "#8B5CF6", "#F59E0B", "#EDEDEF"];
 export const COVERS = [
   { src: "/blob/7a8e310191519f54957ac5f25b177bbd.jpg", pos: "center 60%" },

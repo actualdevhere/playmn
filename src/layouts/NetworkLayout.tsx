@@ -129,7 +129,7 @@ export function NetworkHeader() {
 
 export default function NetworkLayout({ children }: { children?: ReactNode }) {
   const { pathname } = useLocation();
-  const wide = WIDE.includes(pathname);
+  const wide = WIDE.includes(pathname) || pathname.startsWith("/server/");
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return (
     <div style={{width: "100%", minHeight: "100vh", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF"}}>

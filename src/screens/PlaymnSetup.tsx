@@ -2,7 +2,7 @@
 // Also edits an existing server when opened with ?server=<id>.
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
-import { ACCENTS, siteAddress, type OwnedServer } from "../data/owner";
+import { ACCENTS, GENRES, siteAddress, type OwnedServer } from "../data/owner";
 import { api } from "../lib/api";
 import { useSession } from "../lib/session";
 
@@ -36,6 +36,8 @@ export default function PlaymnSetup() {
   const file = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
   const [accent, setAccent] = useState(ACCENTS[0]);
+  const [tags, setTags] = useState<string[]>([]);
+  const [description, setDescription] = useState("");
   const [logo, setLogo] = useState<{ url: string; label: string; size: string } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,7 +45,7 @@ export default function PlaymnSetup() {
   useEffect(() => {
     if (!editId || !user) return;
     api<{ server: OwnedServer }>(`/owner/servers/${editId}`).then(({ server }) => {
-      setName(server.name); setAccent(server.accent);
+      setName(server.name); setAccent(server.accent); setTags(server.tags ?? []); setDescription(server.description ?? "");
       if (server.logo) setLogo({ url: server.logo, label: "Current logo", size: "" });
     }).catch(() => setError("Server not found."));
   }, [editId, user]);
@@ -64,7 +66,7 @@ export default function PlaymnSetup() {
   const submit = () => {
     if (name.trim().length < 2) { setError("Give your server a name."); return; }
     setBusy(true); setError("");
-    const body = { name: name.trim(), accent, logo: logo?.url ?? null };
+    const body = { name: name.trim(), accent, logo: logo?.url ?? null, tags, description: description.trim() };
     const req = editId
       ? api<{ server: OwnedServer }>(`/owner/servers/${editId}`, { method: "PATCH", body })
       : api<{ server: OwnedServer }>("/owner/servers", { body });
@@ -94,6 +96,11 @@ export default function PlaymnSetup() {
             <div style={{display: "flex", flexDirection: "column", gap: "10px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Accent colour"}</span><div role="radiogroup" aria-label="Accent colour" style={{display: "flex", gap: "12px"}}>{ACCENTS.map((c) => (
               <button key={c} type="button" role="radio" aria-checked={accent === c} aria-label={c} onClick={() => setAccent(c)} style={{width: "36px", height: "36px", borderRadius: "50%", background: c, boxShadow: `0 0 0 2px #121214, 0 0 0 ${accent === c ? 4 : 0}px ${c}`, border: "0", padding: "0", cursor: "pointer"}} />
             ))}</div></div>
+            <div style={{display: "flex", flexDirection: "column", gap: "10px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{`Genres · ${tags.length} / 3`}</span><div style={{display: "flex", flexWrap: "wrap", gap: "8px"}}>{GENRES.map((g) => {
+              const on = tags.includes(g);
+              return <button key={g} type="button" aria-pressed={on} disabled={!on && tags.length >= 3} onClick={() => setTags(on ? tags.filter((t) => t !== g) : [...tags, g])} style={{height: "38px", padding: "0 14px", borderRadius: "10px", fontSize: "14px", display: "flex", alignItems: "center", border: "0", cursor: !on && tags.length >= 3 ? "default" : "pointer", opacity: !on && tags.length >= 3 ? 0.4 : 1, background: on ? "#222226" : "#0A0A0B", boxShadow: on ? "inset 0 0 0 1px #4F5BEA" : "inset 0 0 0 1px #2A2A2F", color: on ? "#EDEDEF" : "#8E8E96"}}>{g}</button>;
+            })}</div></div>
+            <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{`About · ${description.length} / 300`}</span><textarea className="design-input" value={description} maxLength={300} rows={3} placeholder="What makes your server worth joining?" onChange={(e) => setDescription(e.target.value)} style={{padding: "12px 14px", borderRadius: "10px", background: "#0A0A0B", border: "1px solid #2A2A2F", fontSize: "14px", lineHeight: "1.5", color: "#EDEDEF", fontFamily: "inherit", outline: "0", resize: "vertical"}} /></label>
             {error && <div role="alert" style={{fontSize: "13px", color: "#FF8A5B"}}>{error}</div>}
             <div style={{display: "flex", justifyContent: "space-between", paddingTop: "6px"}}><Link style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "500", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px"}} to="/owner">{"Back"}</Link><button type="submit" disabled={busy} style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer", opacity: busy ? 0.6 : 1}}>{editId ? "Save" : "Continue"}</button></div>
           </div></form>

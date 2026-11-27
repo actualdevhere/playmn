@@ -40,12 +40,24 @@ def element_end(s, start):
 
 def strip_network_frame(s):
     """Remove the design's page frame and header from a network page, keeping only the page body.
-    The shared NetworkLayout draws the frame and header instead."""
+    The shared NetworkLayout draws the frame and header instead. Handles both the usual
+    frame > container > [header, body…] and frame > [container > header, body…]."""
     a = s.index('<div style={{width: "100%", minHeight:')
     b = element_end(s, a)
-    inner = children(s, a)[0]
-    parts = [s[x:y] for x, y, _ in children(s, inner[0]) if not s.startswith('<header', x)]
-    out = s[:a] + ''.join(parts) + s[b:]
+
+    def keep(start):
+        out = []
+        for x, y, _ in children(s, start):
+            part = s[x:y]
+            if part.startswith('<header'):
+                continue
+            if '<header' in part:
+                out.extend(keep(x))  # a wrapper around the header: keep its other children
+            else:
+                out.append(part)
+        return out
+
+    out = s[:a] + ''.join(keep(a)) + s[b:]
     # The layout sets the page basics, so the design's per-page <style> goes too.
     out = re.sub(r'\n\s*<style>\{"body\{[^\n]*\}</style>', '', out, count=1)
     return out.replace('{" "}{" "}', '', 1)
