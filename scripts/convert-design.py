@@ -1,12 +1,14 @@
 """Convert the design's .dc.html boards into React pages.
 
-Usage: python3 scripts/convert-design.py <design-project-dir> <blob-dir>
+Usage: python3 scripts/convert-design.py [design-dir] [assets-dir]   (defaults: design/ design/assets/)
 Writes src/pages/*.tsx, src/routes.ts and copies images to public/blob/.
 """
 import json, os, re, shutil, sys
 from html.parser import HTMLParser
 
-SRC, BLOBS = sys.argv[1], sys.argv[2]
+ROOT0 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT0, "design")
+BLOBS = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT0, "design/assets")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VOID = {"img", "input", "br", "hr", "meta", "link", "source", "area", "col", "wbr"}
 SVG = {"svg", "path", "rect", "circle", "g", "line", "polyline", "polygon", "ellipse", "defs", "text", "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern", "use", "tspan", "filter"}
@@ -104,7 +106,8 @@ for f in os.listdir(BLOBS):
     m = re.fullmatch(r"([0-9a-f]{32})\.(\w+)", f)
     if m: blob_ext[m.group(1)] = m.group(2)
 
-names = [f[:-8] for f in sorted(os.listdir(SRC)) if f.endswith(".dc.html")]
+SKIP = {"FoliumLogo"}  # old brand, not used
+names = [f[:-8] for f in sorted(os.listdir(SRC)) if f.endswith(".dc.html") and f[:-8] not in SKIP]
 routes = {n: route_for(n) for n in names}
 used_blobs, uses_link = set(), False
 

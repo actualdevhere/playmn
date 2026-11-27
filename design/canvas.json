@@ -1,0 +1,1268 @@
+{
+  "v": 3,
+  "createdOnFiles": {
+    "v": 1,
+    "at": "2026-11-26T07:30:00Z"
+  },
+  "title": "Minecraft Server Website",
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": {
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1320,
+      "title": "Home",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Forum.dc.html": {
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1371,
+      "title": "Forum",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Rules.dc.html": {
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "Rules",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Bans.dc.html": {
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 1000,
+      "title": "Bans",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Vote.dc.html": {
+      "x": 0,
+      "y": 1620,
+      "w": 1440,
+      "h": 900,
+      "title": "Votes",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Store.dc.html": {
+      "x": 1520,
+      "y": 1620,
+      "w": 1440,
+      "h": 1100,
+      "title": "Store",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Join.dc.html": {
+      "x": 3040,
+      "y": 1620,
+      "w": 1440,
+      "h": 1000,
+      "title": "Help",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Profile.dc.html": {
+      "x": 4560,
+      "y": 1620,
+      "w": 1440,
+      "h": 900,
+      "title": "Profile",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Phone.dc.html": {
+      "x": 0,
+      "y": 2840,
+      "w": 1430,
+      "h": 960,
+      "title": "Phone"
+    },
+    "AdminDashboard.dc.html": {
+      "x": 0,
+      "y": 3920,
+      "w": 1440,
+      "h": 1000,
+      "title": "Admin · Dashboard",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "AdminPlayers.dc.html": {
+      "x": 1520,
+      "y": 3920,
+      "w": 1440,
+      "h": 900,
+      "title": "Admin · Players",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "AdminReports.dc.html": {
+      "x": 3040,
+      "y": 3920,
+      "w": 1440,
+      "h": 900,
+      "title": "Admin · Reports",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "AdminStore.dc.html": {
+      "x": 4560,
+      "y": 3920,
+      "w": 1440,
+      "h": 900,
+      "title": "Admin · Store",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Components.dc.html": {
+      "x": 0,
+      "y": 5040,
+      "w": 1440,
+      "h": 1500,
+      "title": "Modals & menus"
+    },
+    "Controls.dc.html": {
+      "x": 1520,
+      "y": 5040,
+      "w": 1440,
+      "h": 1180,
+      "title": "Controls"
+    },
+    "PhonePopups.dc.html": {
+      "x": 3040,
+      "y": 5040,
+      "w": 1880,
+      "h": 960,
+      "title": "Phone popups"
+    },
+    "ForumPost.dc.html": {
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 1500,
+      "title": "Forum · post",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Auth.dc.html": {
+      "x": 3040,
+      "y": 6660,
+      "w": 1440,
+      "h": 900,
+      "title": "Sign in / Register",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Phone2.dc.html": {
+      "x": 1520,
+      "y": 2840,
+      "w": 1880,
+      "h": 960,
+      "title": "Phone · more pages"
+    },
+    "AdminForum.dc.html": {
+      "x": 6080,
+      "y": 3920,
+      "w": 1440,
+      "h": 1200,
+      "title": "Admin · Forum",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "AdminSettings.dc.html": {
+      "x": 7600,
+      "y": 3920,
+      "w": 1440,
+      "h": 1000,
+      "title": "Admin · Settings",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "DesignSystem.dc.html": {
+      "x": 7600,
+      "y": 5040,
+      "w": 1440,
+      "h": 1400,
+      "title": "Design system"
+    },
+    "Dialogs.dc.html": {
+      "x": 9200,
+      "y": 0,
+      "w": 2320,
+      "h": 2740,
+      "title": "Plugin dialogs"
+    },
+    "Dialogs2.dc.html": {
+      "x": 9200,
+      "y": 2860,
+      "w": 2320,
+      "h": 2680,
+      "title": "Plugin dialogs 2"
+    },
+    "AdminModes.dc.html": {
+      "x": 0,
+      "y": 6660,
+      "w": 1440,
+      "h": 1200,
+      "title": "Admin · Modes",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "AdminPayments.dc.html": {
+      "x": 1520,
+      "y": 6660,
+      "w": 1440,
+      "h": 1200,
+      "title": "Admin · Payments",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Checkout.dc.html": {
+      "x": 6080,
+      "y": 1620,
+      "w": 1440,
+      "h": 900,
+      "title": "Checkout",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "AdminStaff.dc.html": {
+      "x": 4560,
+      "y": 6660,
+      "w": 1440,
+      "h": 1500,
+      "title": "Admin · Staff & roles",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "AdminBranding.dc.html": {
+      "x": 6080,
+      "y": 6660,
+      "w": 1440,
+      "h": 1500,
+      "title": "Admin · Branding",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "Editor.dc.html": {
+      "x": 0,
+      "y": 8480,
+      "w": 1600,
+      "h": 980,
+      "title": "Site editor",
+      "is_interactive": true
+    },
+    "EditorTemplates.dc.html": {
+      "x": 1680,
+      "y": 8480,
+      "w": 1600,
+      "h": 980,
+      "title": "Editor · new page from layout"
+    },
+    "Icons.dc.html": {
+      "x": 3360,
+      "y": 8480,
+      "w": 1440,
+      "h": 1000,
+      "title": "Icons"
+    },
+    "CheckoutPay.dc.html": {
+      "x": 0,
+      "y": 10620,
+      "w": 1440,
+      "h": 900,
+      "title": "Pay",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "CheckoutDone.dc.html": {
+      "x": 1520,
+      "y": 10620,
+      "w": 1440,
+      "h": 900,
+      "title": "Paid",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "EditorAdd.dc.html": {
+      "x": 4880,
+      "y": 8480,
+      "w": 1600,
+      "h": 980,
+      "title": "Add section"
+    },
+    "EditorTheme.dc.html": {
+      "x": 6560,
+      "y": 8480,
+      "w": 1600,
+      "h": 980,
+      "title": "Theme"
+    },
+    "FoliumLogo.dc.html": {
+      "x": 0,
+      "y": 11700,
+      "w": 1440,
+      "h": 760,
+      "title": "Folium · logo"
+    },
+    "Classic.dc.html": {
+      "x": 4560,
+      "y": 12980,
+      "w": 1440,
+      "h": 2200,
+      "title": "Template · Classic",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "LayoutKit1.dc.html": {
+      "x": 6080,
+      "y": 12980,
+      "w": 1440,
+      "h": 4148,
+      "title": "Layout kit 1/3"
+    },
+    "LayoutKit2.dc.html": {
+      "x": 7600,
+      "y": 12980,
+      "w": 1440,
+      "h": 3643,
+      "title": "Layout kit 2/3"
+    },
+    "LayoutKit3.dc.html": {
+      "x": 9120,
+      "y": 12980,
+      "w": 1440,
+      "h": 4650,
+      "title": "Layout kit 3/3"
+    },
+    "LayoutKitForum.dc.html": {
+      "x": 10640,
+      "y": 12980,
+      "w": 1440,
+      "h": 2970,
+      "title": "Layout kit · Forum"
+    },
+    "ClassicStore.dc.html": {
+      "x": 0,
+      "y": 19050,
+      "w": 1440,
+      "h": 1704,
+      "title": "Classic · store",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "ClassicForum.dc.html": {
+      "x": 1520,
+      "y": 19050,
+      "w": 1440,
+      "h": 1724,
+      "title": "Classic · forum",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "ClassicVotes.dc.html": {
+      "x": 3040,
+      "y": 19050,
+      "w": 1440,
+      "h": 1200,
+      "title": "Classic · votes",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "ClassicRules.dc.html": {
+      "x": 4560,
+      "y": 19050,
+      "w": 1440,
+      "h": 1200,
+      "title": "Classic · rules",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "ClassicProfile.dc.html": {
+      "x": 6080,
+      "y": 19050,
+      "w": 1440,
+      "h": 1200,
+      "title": "Classic · profile",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PhonesB.dc.html": {
+      "x": 0,
+      "y": 20934,
+      "w": 1880,
+      "h": 1090,
+      "title": "Phone · Praxis & Classic"
+    },
+    "PlaymnHome.dc.html": {
+      "x": 0,
+      "y": 12980,
+      "w": 1440,
+      "h": 1700,
+      "title": "Playmn · landing",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSetup.dc.html": {
+      "x": 1520,
+      "y": 12980,
+      "w": 1440,
+      "h": 900,
+      "title": "Playmn · setup",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnDash.dc.html": {
+      "x": 3040,
+      "y": 12980,
+      "w": 1440,
+      "h": 1000,
+      "title": "Playmn · servers",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnPlugin.dc.html": {
+      "x": 1520,
+      "y": 14000,
+      "w": 1440,
+      "h": 900,
+      "title": "Playmn · connect server",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnBilling.dc.html": {
+      "x": 0,
+      "y": 17870,
+      "w": 1440,
+      "h": 1000,
+      "title": "Playmn · billing",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnDomains.dc.html": {
+      "x": 1520,
+      "y": 17870,
+      "w": 1440,
+      "h": 1000,
+      "title": "Playmn · domains",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnTeam.dc.html": {
+      "x": 3040,
+      "y": 17870,
+      "w": 1440,
+      "h": 1000,
+      "title": "Playmn · team",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnAdmin.dc.html": {
+      "x": 0,
+      "y": 31704,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · overview",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnLogo.dc.html": {
+      "x": 3040,
+      "y": 11700,
+      "w": 1440,
+      "h": 900,
+      "title": "Playmn · logo"
+    },
+    "PlaymnNetwork.dc.html": {
+      "x": 0,
+      "y": 22324,
+      "w": 1440,
+      "h": 1145,
+      "title": "Playmn · network home",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnEvents.dc.html": {
+      "x": 3040,
+      "y": 22324,
+      "w": 1440,
+      "h": 1006,
+      "title": "Playmn · events",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnTiers.dc.html": {
+      "x": 4560,
+      "y": 22324,
+      "w": 1440,
+      "h": 1083,
+      "title": "Playmn · tiers",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnEventSetup.dc.html": {
+      "x": 1520,
+      "y": 23749,
+      "w": 1440,
+      "h": 900,
+      "title": "Playmn · event setup (owner)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnLogins.dc.html": {
+      "x": 3040,
+      "y": 23749,
+      "w": 1440,
+      "h": 1384,
+      "title": "Playmn · login screens",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnRanked.dc.html": {
+      "x": 0,
+      "y": 23749,
+      "w": 1440,
+      "h": 1482,
+      "title": "Playmn · ranked (ELO)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnInGame.dc.html": {
+      "x": 0,
+      "y": 25411,
+      "w": 1440,
+      "h": 1134,
+      "title": "Playmn · ranked in-game",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnPhones.dc.html": {
+      "x": 1520,
+      "y": 25411,
+      "w": 2300,
+      "h": 1087,
+      "title": "Playmn · phone"
+    },
+    "PlaymnNetSettings.dc.html": {
+      "x": 3900,
+      "y": 25411,
+      "w": 1440,
+      "h": 900,
+      "title": "Playmn · network settings (owner)",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSeason.dc.html": {
+      "x": 5420,
+      "y": 25411,
+      "w": 1440,
+      "h": 1755,
+      "title": "Playmn · seasons",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnFeed.dc.html": {
+      "x": 0,
+      "y": 27346,
+      "w": 1440,
+      "h": 2387,
+      "title": "Playmn · forum feed",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnPost.dc.html": {
+      "x": 1520,
+      "y": 27346,
+      "w": 1440,
+      "h": 1000,
+      "title": "Playmn · post, replies & notifications",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnComposer.dc.html": {
+      "x": 3040,
+      "y": 27346,
+      "w": 1440,
+      "h": 1027,
+      "title": "Playmn · new post",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnModeration.dc.html": {
+      "x": 4560,
+      "y": 27346,
+      "w": 1440,
+      "h": 900,
+      "title": "Playmn · forum moderation",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnServers.dc.html": {
+      "x": 0,
+      "y": 29913,
+      "w": 1440,
+      "h": 1491,
+      "title": "Playmn · server list",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnServer.dc.html": {
+      "x": 1520,
+      "y": 29913,
+      "w": 1440,
+      "h": 1444,
+      "title": "Playmn · server page",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSAServers.dc.html": {
+      "x": 1520,
+      "y": 31704,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · servers",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSAPlayers.dc.html": {
+      "x": 3040,
+      "y": 31704,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · players",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSAPayments.dc.html": {
+      "x": 4560,
+      "y": 31704,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · payments",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSARanked.dc.html": {
+      "x": 0,
+      "y": 32784,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · ranked integrity",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSASupport.dc.html": {
+      "x": 1520,
+      "y": 32784,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · support",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSASettings.dc.html": {
+      "x": 3040,
+      "y": 32784,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · plans & settings",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnPhones2.dc.html": {
+      "x": 0,
+      "y": 33984,
+      "w": 2700,
+      "h": 1090,
+      "title": "Phone · Playmn network 2"
+    },
+    "PlaymnPhones3.dc.html": {
+      "x": 2780,
+      "y": 33984,
+      "w": 2300,
+      "h": 1090,
+      "title": "Phone · owners & admin"
+    },
+    "PlaymnTransfer.dc.html": {
+      "x": 0,
+      "y": 35274,
+      "w": 1440,
+      "h": 1380,
+      "title": "Playmn · ranked across servers",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnHostRanked.dc.html": {
+      "x": 0,
+      "y": 36854,
+      "w": 1440,
+      "h": 900,
+      "title": "Owner · ranked hosting",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnMatchLog.dc.html": {
+      "x": 1520,
+      "y": 36854,
+      "w": 1440,
+      "h": 900,
+      "title": "Owner · match log",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnOwnerSeasons.dc.html": {
+      "x": 3040,
+      "y": 36854,
+      "w": 1440,
+      "h": 900,
+      "title": "Owner · seasons",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnOwnerStats.dc.html": {
+      "x": 0,
+      "y": 37954,
+      "w": 1440,
+      "h": 900,
+      "title": "Owner · stats",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnBoards.dc.html": {
+      "x": 1520,
+      "y": 37954,
+      "w": 1440,
+      "h": 1100,
+      "title": "Server leaderboards",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnProfileOverview.dc.html": {
+      "x": 3040,
+      "y": 37954,
+      "w": 1440,
+      "h": 1300,
+      "title": "Playmn ID · Minecraft tab",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnEventTypes.dc.html": {
+      "x": 4560,
+      "y": 37954,
+      "w": 1440,
+      "h": 900,
+      "title": "Owner · new event",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnOwnerAch.dc.html": {
+      "x": 6080,
+      "y": 37954,
+      "w": 1440,
+      "h": 900,
+      "title": "Owner · achievements",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnPhones4.dc.html": {
+      "x": 0,
+      "y": 39254,
+      "w": 1920,
+      "h": 1100,
+      "title": "Phones · stats, badges, ranked",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnStates.dc.html": {
+      "x": 2000,
+      "y": 39254,
+      "w": 1440,
+      "h": 900,
+      "title": "Empty & error states",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnNotifs.dc.html": {
+      "x": 3520,
+      "y": 39254,
+      "w": 1440,
+      "h": 800,
+      "title": "Notifications",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnPluginSetup.dc.html": {
+      "x": 5040,
+      "y": 39254,
+      "w": 1440,
+      "h": 1040,
+      "title": "Plugin setup · first connect",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnMessages.dc.html": {
+      "x": 0,
+      "y": 40554,
+      "w": 1440,
+      "h": 900,
+      "title": "Messages",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnPhones5.dc.html": {
+      "x": 1520,
+      "y": 40554,
+      "w": 1440,
+      "h": 1100,
+      "title": "Phones · chat",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnChatGame.dc.html": {
+      "x": 3040,
+      "y": 40554,
+      "w": 1440,
+      "h": 1000,
+      "title": "Chat · in game",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnOwnerChat.dc.html": {
+      "x": 4560,
+      "y": 40554,
+      "w": 1440,
+      "h": 900,
+      "title": "Owner · chat settings",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSAChat.dc.html": {
+      "x": 6080,
+      "y": 40554,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · chat reports",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnOwnerSafety.dc.html": {
+      "x": 0,
+      "y": 41854,
+      "w": 1440,
+      "h": 900,
+      "title": "Owner · safety",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnTrust.dc.html": {
+      "x": 1520,
+      "y": 41854,
+      "w": 1440,
+      "h": 700,
+      "title": "Trust signals",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSASafety.dc.html": {
+      "x": 3040,
+      "y": 41854,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · safety signals",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnAuthGame.dc.html": {
+      "x": 0,
+      "y": 42954,
+      "w": 1440,
+      "h": 1080,
+      "title": "Playmn login · in game",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnOAuth.dc.html": {
+      "x": 1520,
+      "y": 42954,
+      "w": 1440,
+      "h": 760,
+      "title": "Sign in with Playmn",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnConnected.dc.html": {
+      "x": 3040,
+      "y": 42954,
+      "w": 1440,
+      "h": 900,
+      "title": "Player settings · connected apps",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnDevPortal.dc.html": {
+      "x": 4560,
+      "y": 42954,
+      "w": 1440,
+      "h": 900,
+      "title": "Developer portal",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSAGames.dc.html": {
+      "x": 0,
+      "y": 44234,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · games",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnUmbrella.dc.html": {
+      "x": 1520,
+      "y": 44234,
+      "w": 1440,
+      "h": 1420,
+      "title": "Concept · many games",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSAAddGame.dc.html": {
+      "x": 3040,
+      "y": 44234,
+      "w": 1440,
+      "h": 960,
+      "title": "Super-admin · add game",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnIdentity.dc.html": {
+      "x": 4560,
+      "y": 44234,
+      "w": 1440,
+      "h": 1100,
+      "title": "Playmn ID · profile",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnLinkGame.dc.html": {
+      "x": 6080,
+      "y": 44234,
+      "w": 1600,
+      "h": 1000,
+      "title": "Playmn ID · link a game",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnEditProfile.dc.html": {
+      "x": 7760,
+      "y": 44234,
+      "w": 1440,
+      "h": 1300,
+      "title": "Playmn ID · edit profile",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSecurity.dc.html": {
+      "x": 0,
+      "y": 45854,
+      "w": 1440,
+      "h": 900,
+      "title": "Settings · login & security",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnDiscordBot.dc.html": {
+      "x": 1520,
+      "y": 45854,
+      "w": 1600,
+      "h": 820,
+      "title": "Playmn bot · in Discord",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnOwnerDiscord.dc.html": {
+      "x": 3200,
+      "y": 45854,
+      "w": 1440,
+      "h": 1000,
+      "title": "Owner · Discord",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnNotifList.dc.html": {
+      "x": 0,
+      "y": 46954,
+      "w": 1440,
+      "h": 900,
+      "title": "Notifications list",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSATrusted.dc.html": {
+      "x": 1520,
+      "y": 46954,
+      "w": 1440,
+      "h": 900,
+      "title": "Super-admin · trusted mods",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnPhones6.dc.html": {
+      "x": 3040,
+      "y": 46954,
+      "w": 1440,
+      "h": 1100,
+      "title": "Phones · Playmn ID & settings",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnBridge.dc.html": {
+      "x": 4720,
+      "y": 45854,
+      "w": 1700,
+      "h": 640,
+      "title": "Chat bridge",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSkin.dc.html": {
+      "x": 0,
+      "y": 48254,
+      "w": 1440,
+      "h": 1000,
+      "title": "Settings · skin",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    "PlaymnSkinMore.dc.html": {
+      "x": 1520,
+      "y": 48254,
+      "w": 1440,
+      "h": 1100,
+      "title": "Skins · in game & phone",
+      "expand": "fill",
+      "is_interactive": true
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Forum.dc.html",
+    "Rules.dc.html",
+    "Bans.dc.html",
+    "Vote.dc.html",
+    "Store.dc.html",
+    "Join.dc.html",
+    "Profile.dc.html",
+    "Phone.dc.html",
+    "AdminDashboard.dc.html",
+    "AdminPlayers.dc.html",
+    "AdminReports.dc.html",
+    "AdminStore.dc.html",
+    "Components.dc.html",
+    "Controls.dc.html",
+    "PhonePopups.dc.html",
+    "ForumPost.dc.html",
+    "Auth.dc.html",
+    "Phone2.dc.html",
+    "AdminForum.dc.html",
+    "AdminSettings.dc.html",
+    "DesignSystem.dc.html",
+    "Dialogs.dc.html",
+    "Dialogs2.dc.html",
+    "AdminModes.dc.html",
+    "AdminPayments.dc.html",
+    "Checkout.dc.html",
+    "AdminStaff.dc.html",
+    "AdminBranding.dc.html",
+    "Editor.dc.html",
+    "EditorTemplates.dc.html",
+    "Icons.dc.html",
+    "CheckoutPay.dc.html",
+    "CheckoutDone.dc.html",
+    "EditorAdd.dc.html",
+    "EditorTheme.dc.html",
+    "FoliumLogo.dc.html",
+    "PlaymnLogo.dc.html",
+    "PlaymnHome.dc.html",
+    "PlaymnSetup.dc.html",
+    "PlaymnDash.dc.html",
+    "Classic.dc.html",
+    "LayoutKit1.dc.html",
+    "LayoutKit2.dc.html",
+    "LayoutKit3.dc.html",
+    "LayoutKitForum.dc.html",
+    "PlaymnPlugin.dc.html",
+    "PlaymnBilling.dc.html",
+    "PlaymnDomains.dc.html",
+    "PlaymnTeam.dc.html",
+    "PlaymnAdmin.dc.html",
+    "ClassicStore.dc.html",
+    "ClassicForum.dc.html",
+    "ClassicVotes.dc.html",
+    "ClassicRules.dc.html",
+    "ClassicProfile.dc.html",
+    "PhonesB.dc.html",
+    "PlaymnNetwork.dc.html",
+    "PlaymnEvents.dc.html",
+    "PlaymnTiers.dc.html",
+    "PlaymnRanked.dc.html",
+    "PlaymnEventSetup.dc.html",
+    "PlaymnLogins.dc.html",
+    "PlaymnInGame.dc.html",
+    "PlaymnPhones.dc.html",
+    "PlaymnNetSettings.dc.html",
+    "PlaymnSeason.dc.html",
+    "PlaymnFeed.dc.html",
+    "PlaymnPost.dc.html",
+    "PlaymnComposer.dc.html",
+    "PlaymnModeration.dc.html",
+    "PlaymnServers.dc.html",
+    "PlaymnServer.dc.html",
+    "PlaymnSAServers.dc.html",
+    "PlaymnSAPlayers.dc.html",
+    "PlaymnSAPayments.dc.html",
+    "PlaymnSARanked.dc.html",
+    "PlaymnSASupport.dc.html",
+    "PlaymnSASettings.dc.html",
+    "PlaymnPhones2.dc.html",
+    "PlaymnPhones3.dc.html",
+    "PlaymnTransfer.dc.html",
+    "PlaymnHostRanked.dc.html",
+    "PlaymnMatchLog.dc.html",
+    "PlaymnOwnerSeasons.dc.html",
+    "PlaymnOwnerStats.dc.html",
+    "PlaymnBoards.dc.html",
+    "PlaymnProfileOverview.dc.html",
+    "PlaymnEventTypes.dc.html",
+    "PlaymnOwnerAch.dc.html",
+    "PlaymnPhones4.dc.html",
+    "PlaymnStates.dc.html",
+    "PlaymnNotifs.dc.html",
+    "PlaymnPluginSetup.dc.html",
+    "PlaymnMessages.dc.html",
+    "PlaymnPhones5.dc.html",
+    "PlaymnChatGame.dc.html",
+    "PlaymnOwnerChat.dc.html",
+    "PlaymnSAChat.dc.html",
+    "PlaymnOwnerSafety.dc.html",
+    "PlaymnTrust.dc.html",
+    "PlaymnSASafety.dc.html",
+    "PlaymnAuthGame.dc.html",
+    "PlaymnOAuth.dc.html",
+    "PlaymnConnected.dc.html",
+    "PlaymnDevPortal.dc.html",
+    "PlaymnSAGames.dc.html",
+    "PlaymnUmbrella.dc.html",
+    "PlaymnSAAddGame.dc.html",
+    "PlaymnIdentity.dc.html",
+    "PlaymnLinkGame.dc.html",
+    "PlaymnEditProfile.dc.html",
+    "PlaymnSecurity.dc.html",
+    "PlaymnDiscordBot.dc.html",
+    "PlaymnOwnerDiscord.dc.html",
+    "PlaymnNotifList.dc.html",
+    "PlaymnSATrusted.dc.html",
+    "PlaymnPhones6.dc.html",
+    "PlaymnBridge.dc.html",
+    "PlaymnSkin.dc.html",
+    "PlaymnSkinMore.dc.html"
+  ],
+  "notes": {
+    "admin": {
+      "kind": "title1",
+      "maxW": 8000,
+      "text": "Admin panel",
+      "x": 0,
+      "y": 3600,
+      "w": 240
+    },
+    "editor": {
+      "kind": "title1",
+      "maxW": 4800,
+      "text": "Site editor",
+      "x": 0,
+      "y": 8240,
+      "w": 240
+    },
+    "praxis": {
+      "kind": "title1",
+      "maxW": 4400,
+      "text": "Playmn platform",
+      "w": 240,
+      "x": 0,
+      "y": 12870
+    },
+    "more": {
+      "kind": "title1",
+      "maxW": 7600,
+      "text": "Playmn app · Classic pages · Phone",
+      "w": 400,
+      "x": 0,
+      "y": 17740
+    },
+    "network": {
+      "kind": "title1",
+      "maxW": 7600,
+      "text": "Playmn network (players)",
+      "w": 400,
+      "x": 0,
+      "y": 22194
+    },
+    "forum": {
+      "kind": "title1",
+      "maxW": 6000,
+      "text": "Playmn forum",
+      "w": 400,
+      "x": 0,
+      "y": 27216
+    },
+    "contents": {
+      "kind": "title1",
+      "maxW": 9000,
+      "text": "Playmn · Cubiq design — rows top to bottom: server site (sidebar layout), phone, admin, components, editor, logos, Playmn platform, Classic template, layout kits, Playmn network, ranked, forum",
+      "w": 1400,
+      "x": 0,
+      "y": -220
+    },
+    "sadmin": {
+      "kind": "title1",
+      "maxW": 6000,
+      "text": "Super-admin (Playmn team)",
+      "w": 400,
+      "x": 0,
+      "y": 31574
+    },
+    "phones2": {
+      "kind": "title1",
+      "maxW": 5000,
+      "text": "More phone screens",
+      "w": 400,
+      "x": 0,
+      "y": 33854
+    }
+  },
+  "designSystems": [],
+  "attachments": {},
+  "noteOrder": [
+    "admin",
+    "editor",
+    "praxis",
+    "more",
+    "network",
+    "forum",
+    "contents",
+    "sadmin",
+    "phones2"
+  ]
+}
