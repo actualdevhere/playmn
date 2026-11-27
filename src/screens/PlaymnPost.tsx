@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useNavigate } from "react-router-dom";
 import { ago, type ApiReply } from "../data/posts";
 import { api } from "../lib/api";
-import { useSession } from "../lib/session";
+import { loginPath, useSession } from "../lib/session";
 import { Reaction, ShareButton } from "../components/social";
 import { TierBadge } from "../components/tier-badge";
 import { useStored } from "../lib/store";
@@ -39,7 +39,7 @@ export default function PlaymnPost() {
   };
   const send = () => {
     if (!draft.trim()) return;
-    if (!user) { navigate("/logins"); return; }
+    if (!user) { navigate(loginPath()); return; }
     const text = draft.trim();
     setDraft("");
     api<{ reply: ApiReply }>("/replies", { body: { post: "help-post", text } })

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { CONVOS } from "../data/messages";
 import { NOTIFS } from "../data/notifications";
-import { logOut, useSession } from "../lib/session";
+import { loginPath, logOut, useSession } from "../lib/session";
 import { useStored } from "../lib/store";
 
 // The Playmn network app frame: the design's page frame and header, shared by every network page.
@@ -70,7 +70,7 @@ function Account() {
   const { open, setOpen, ref } = useDropdown();
   const navigate = useNavigate();
   if (loaded && !user) {
-    return <Link to="/logins" style={{height: "38px", padding: "0 16px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center"}}>Log in</Link>;
+    return <Link to={loginPath()} style={{height: "38px", padding: "0 16px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center"}}>Log in</Link>;
   }
   return (
     <div ref={ref} style={{position: "relative"}}>
@@ -82,6 +82,7 @@ function Account() {
           <Link role="menuitem" to="/identity" style={{...menuItem, borderTop: "0"}}>Profile</Link>
           <Link role="menuitem" to="/edit-profile" style={{...menuItem, borderTop: "1px solid #222226"}}>Settings</Link>
           <Link role="menuitem" to="/owner" style={{...menuItem, borderTop: "1px solid #222226"}}>Server dashboard</Link>
+          <Link role="menuitem" to="/setup" style={{...menuItem, borderTop: "1px solid #222226"}}>Add your server</Link>
           <button role="menuitem" type="button" onClick={() => logOut().then(() => navigate("/logins"))} style={{...menuItem, borderTop: "1px solid #222226", color: "#FF8A5B"}}>Log out</button>
         </div>
       )}

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router-dom";
 import type { OwnedServer } from "../data/owner";
 import { api } from "../lib/api";
-import { useSession } from "../lib/session";
+import { loginPath, useSession } from "../lib/session";
 
 const PLATFORMS = ["Paper", "Spigot", "Folia", "Velocity", "BungeeCord", "Fabric", "NeoForge"];
 // Platforms the current plugin build runs on.
@@ -42,7 +42,7 @@ export default function PlaymnPlugin() {
     navigator.clipboard?.writeText(`/playmn link ${code}`).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
   };
 
-  if (loaded && !user) return <Navigate to="/logins" replace />;
+  if (loaded && !user) return <Navigate to={loginPath()} replace />;
   if (!id) return <Navigate to="/owner" replace />;
 
   return (

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { Attach } from "../data/posts";
 import { api } from "../lib/api";
-import { useSession } from "../lib/session";
+import { loginPath, useSession } from "../lib/session";
 
 const SERVERS = ["Cubiq", "Khaan PvP", "Altai SMP", "Mongol Bedwars"];
 const IMAGES = ["/blob/4c3ab044d482a0e3b14c803ef4918413.jpg", "/blob/7a8e310191519f54957ac5f25b177bbd.jpg"];
@@ -27,7 +27,7 @@ export function Composer({ start = STARTS[0], onClose }: { start?: Start; onClos
   const canPost = text.trim().length > 0 || images.length > 0 || attach !== null;
   const addMedia = () => setImages(images.length >= 4 ? images : [...images, IMAGES[images.length % IMAGES.length]]);
   const post = () => {
-    if (!user) { navigate("/logins"); return; }
+    if (!user) { navigate(loginPath()); return; }
     api("/posts", { body: { text: text.trim(), server, images, attach } })
       .then(() => navigate("/feed"))
       .catch((e: Error) => setError(e.message));

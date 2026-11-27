@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, loadReaction } from "../lib/api";
-import { useSession } from "../lib/session";
+import { loginPath, useSession } from "../lib/session";
 import { useStored } from "../lib/store";
 
 const ring = "inset 0 0 0 1px #4F5BEA";
@@ -25,7 +25,7 @@ export function Reaction({ id, base, mineAtStart = false, icon, label, style, in
     return () => { live = false; };
   }, [id, user]);
   const toggle = () => {
-    if (!user) { navigate("/logins"); return; }
+    if (!user) { navigate(loginPath()); return; }
     setState((s) => ({ count: s.count + (s.mine ? -1 : 1), mine: !s.mine }));
     api<{ count: number; mine: boolean }>("/reactions", { body: { target: id } }).then(setState).catch(() => {});
   };

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { ACCENTS, GENRES, siteAddress, type OwnedServer } from "../data/owner";
 import { api } from "../lib/api";
-import { useSession } from "../lib/session";
+import { loginPath, useSession } from "../lib/session";
 
 const STEPS = ["1 · Account", "2 · Server", "3 · Brand", "4 · Layout", "5 · Plugin"];
 const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
@@ -50,7 +50,7 @@ export default function PlaymnSetup() {
     }).catch(() => setError("Server not found."));
   }, [editId, user]);
 
-  if (loaded && !user) return <Navigate to="/logins" replace />;
+  if (loaded && !user) return <Navigate to={loginPath()} replace />;
   const slug = slugify(name);
 
   const pick = async (e: ChangeEvent<HTMLInputElement>) => {

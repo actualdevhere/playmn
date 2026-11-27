@@ -137,7 +137,11 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const needUser = () => (user ? null : fail(401, "Sign in first."));
 
   // Per-account key/value state
-  const kv = path.match(/^\/kv\/([\w:.-]{1,80})$/);
+  // Keys arrive URL-encoded (e.g. "notifs%3Aread"), so decode before checking them.
+  const kvRaw = path.match(/^\/kv\/([^/]{1,240})$/);
+  const kvKey = kvRaw ? (() => { try { return decodeURIComponent(kvRaw[1]); } catch { return ""; } })() : "";
+  const kv = kvRaw && /^[\w:.-]{1,80}$/.test(kvKey) ? [kvRaw[0], kvKey] : null;
+  if (kvRaw && !kv) return fail(400, "Bad key.");
   if (kv) {
     if (!user) return fail(401, "Sign in first.");
     if (method === "GET") {
@@ -434,7 +438,7 @@ async function discordFinish(req: Request, env: Env, url: URL, code: string, nex
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
     .bind(token, user.id, now(), now() + SESSION_DAYS * 86400_000).run();
-  return backTo(url, owner ? next : "/network?welcome=1", [clear, sessionCookie(token, SESSION_DAYS * 86400, req)]);
+  return backTo(url, next !== "/" ? next : "/network", [clear, sessionCookie(token, SESSION_DAYS * 86400, req)]);
 }
 
 // ---------- servers ----------

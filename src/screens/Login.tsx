@@ -9,6 +9,12 @@ type FormId = "login" | "create" | "reset";
 const NAME = /^[A-Za-z0-9_]{3,16}$/;
 
 
+/** Where to go after signing in: ?next= if it's a same-site path. */
+function safeNext() {
+  const n = new URLSearchParams(location.search).get("next");
+  return n && n.startsWith("/") && !n.startsWith("//") && !n.startsWith("/logins") ? n : "/network";
+}
+
 export default function Login() {
   const [mode, setMode] = useState<FormId>(() => (location.hash === "#create" ? "create" : location.hash === "#reset" ? "reset" : "login"));
   const navigate = useNavigate();
@@ -27,9 +33,9 @@ export default function Login() {
   useEffect(() => { setErrors({}); document.querySelector<HTMLInputElement>(`#${mode} input`)?.focus(); }, [mode]);
   const run = (f: FormId, action: () => Promise<unknown>) => {
     setBusy(true);
-    action().then(() => navigate("/network")).catch((e: Error) => fail(f, e.message)).finally(() => setBusy(false));
+    action().then(() => navigate(safeNext())).catch((e: Error) => fail(f, e.message)).finally(() => setBusy(false));
   };
-  const discord = () => discordSignIn(new URLSearchParams(location.search).get("next") ?? "/network");
+  const discord = () => discordSignIn(safeNext());
   // Errors sent back from the Discord sign-in.
   useEffect(() => {
     const code = new URLSearchParams(location.search).get("error");

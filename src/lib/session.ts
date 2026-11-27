@@ -51,6 +51,11 @@ export async function logOut(everywhere = false) {
   await api(everywhere ? "/auth/logout-all" : "/auth/logout", { body: {} }).catch(() => {});
   setSessionUser(null);
 }
+/** The login page, returning to `next` (default: the current page) after signing in. */
+export function loginPath(next = location.pathname + location.search) {
+  return `/logins?next=${encodeURIComponent(next)}`;
+}
+
 /** Sends the browser to Discord to sign in (or to link Discord when already signed in). */
 export function discordSignIn(next = "/network") {
   window.location.href = `/api/auth/discord?next=${encodeURIComponent(next)}`;

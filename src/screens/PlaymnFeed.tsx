@@ -7,7 +7,7 @@ import { MyPostCard } from "../components/my-post-card";
 import { LfgJoin, Reaction, ShareButton } from "../components/social";
 import type { ApiPost } from "../data/posts";
 import { api } from "../lib/api";
-import { useSession } from "../lib/session";
+import { loginPath, useSession } from "../lib/session";
 
 const TABS = ["For you", "Following", "Trending", "New"] as const;
 type Tab = (typeof TABS)[number];
@@ -38,7 +38,7 @@ export default function PlaymnFeed() {
   useEffect(() => { api<typeof poll>("/polls/cubiq-map").then(setPoll).catch(() => {}); }, [user]);
   const vote = poll.mine;
   const setVote = (option: string) => {
-    if (!user) { navigate("/logins"); return; }
+    if (!user) { navigate(loginPath()); return; }
     api<typeof poll>("/polls/cubiq-map", { body: { option } }).then(setPoll).catch(() => {});
   };
   const counts: Record<string, number> = Object.fromEntries(POLL.map((o) => [o.label, o.votes - (o.label === "Mountains" ? 1 : 0) + (poll.counts[o.label] ?? 0)]));

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { COVERS, listServers, type OwnedServer } from "../data/owner";
-import { useSession } from "../lib/session";
+import { loginPath, useSession } from "../lib/session";
 
 function Check({ done, children, to }: { done: boolean; children: string; to?: string }) {
   const row = (
@@ -36,7 +36,7 @@ export default function PlaymnDash() {
   const { user, loaded } = useSession();
   const [servers, setServers] = useState<OwnedServer[] | null>(null);
   useEffect(() => { if (user) listServers().then(setServers).catch(() => setServers([])); }, [user]);
-  if (loaded && !user) return <Navigate to="/logins" replace />;
+  if (loaded && !user) return <Navigate to={loginPath()} replace />;
   const players = (servers ?? []).reduce((n, s) => n + s.playersOnline, 0);
   const first = servers?.[0];
 
