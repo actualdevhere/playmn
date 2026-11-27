@@ -72,3 +72,20 @@ def strip_owner_frame(s):
     out = s[:a] + main[0] + s[b:]
     out = re.sub(r'\n\s*<style>\{"body\{[^\n]*\}</style>', '', out, count=1)
     return out.replace('{" "}{" "}', '', 1)
+
+
+def split_sidebar(s, nav_tag):
+    """For a page built as frame > [<nav_tag> menu, <main>…]: return (frame_style, menu_jsx, page_without_frame)."""
+    a = s.index('<div style={{width: "100%", minHeight:')
+    b = element_end(s, a)
+    frame_style = re.match(r'<div style=\{\{(.*?)\}\}>', s[a:]).group(1)
+    menu, rest = None, []
+    for x, y, _ in children(s, a):
+        if menu is None and s.startswith('<' + nav_tag, x):
+            menu = s[x:y]
+        else:
+            rest.append(s[x:y])
+    assert menu, 'no <%s> in frame' % nav_tag
+    out = s[:a] + ''.join(rest) + s[b:]
+    out = re.sub(r'\n\s*<style>\{"body\{[^\n]*\}</style>', '', out, count=1)
+    return frame_style, menu, out.replace('{" "}{" "}', '', 1)

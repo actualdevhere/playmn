@@ -3,6 +3,12 @@ import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react
 import { lazy } from "react";
 import NetworkLayout from "./layouts/NetworkLayout";
 import OwnerLayout from "./layouts/OwnerLayout";
+import CubiqAdminLayout from "./layouts/generated/CubiqAdminLayout";
+import CubiqSiteLayout from "./layouts/generated/CubiqSiteLayout";
+import SuperAdminLayout from "./layouts/generated/SuperAdminLayout";
+
+// Sidebar areas generated from the design (scripts/convert-design.py).
+const SIDEBAR_LAYOUTS = { CubiqSite: CubiqSiteLayout, CubiqAdmin: CubiqAdminLayout, SuperAdmin: SuperAdminLayout } as const;
 import { routes } from "./routes";
 
 const Feed = lazy(() => import("./screens/PlaymnFeed"));
@@ -49,7 +55,12 @@ export default function App() {
           <Route element={<OwnerLayout />}>
             {routes.filter((r) => r.layout === "owner").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
-          {routes.filter((r) => !r.layout).map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+          {Object.entries(SIDEBAR_LAYOUTS).map(([name, Layout]) => (
+            <Route key={name} element={<Layout />}>
+              {routes.filter((r) => r.layout === name).map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+            </Route>
+          ))}
+          {routes.filter((r) => !r.layout).map(({ path, Page }) => <Route key={path} path={path} element={<div className="page-enter"><Page /></div>} />)}
           <Route path="/pages" element={<AllPages />} />
           <Route path="*" element={<AllPages />} />
         </Routes>

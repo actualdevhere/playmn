@@ -107,3 +107,85 @@ button[style*="background: transparent"][style*="border-radius"]:hover:not([role
   span[style*="border-radius: 50%"][style*="background: rgb(74, 222, 128)"] { animation: breathe 2.4s ease-in-out infinite; }
   @keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, .45); } 50% { box-shadow: 0 0 0 4px rgba(74, 222, 128, 0); } }
 }
+
+/* ───────────── Phones and small tablets ─────────────
+   Pages keep the design's desktop markup (inline styles), so these rules adapt it by pattern. */
+@media (max-width: 900px) {
+  /* Sidebar areas (Cubiq site, Cubiq admin, super-admin, owner): menu becomes a scrolling bar on top. */
+  .side-frame, .owner-frame { flex-direction: column !important; padding: 8px !important; gap: 8px !important; }
+  .side-menu, .owner-aside {
+    width: auto !important; height: auto !important; margin: 0 !important; position: static !important;
+    flex-direction: row !important; align-items: center !important; overflow-x: auto; gap: 4px !important;
+    padding: 8px !important; scrollbar-width: none;
+  }
+  .side-menu::-webkit-scrollbar, .owner-aside::-webkit-scrollbar { display: none; }
+  .side-menu > *, .owner-aside > * { flex: none !important; margin: 0 !important; }
+  .side-menu > [style*="margin-top: auto"], .side-menu > div:not(:has(a)) { display: none !important; }
+  .owner-aside > div:not(:has(img)) { display: none !important; }
+
+  /* Multi-column grids: stats and card rows go to two columns, everything else to one. */
+  .page-enter [style*="grid-template-columns: repeat(3"],
+  .page-enter [style*="grid-template-columns: repeat(4"],
+  .page-enter [style*="grid-template-columns: repeat(5"],
+  .page-enter [style*="grid-template-columns: repeat(6"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .page-enter [style*="grid-template-columns"]:not([style*="grid-template-columns: repeat("]):not([style*="1fr 1fr"]) { grid-template-columns: minmax(0, 1fr) !important; }
+  .page-enter [style*="grid-template-columns: 1fr 1fr 1fr"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+
+  /* Fixed-width panels and columns shrink to fit. */
+  .page-enter [style*="width: 2"][style*="px"]:not(img):not([style*="height: 2"]):not([style*="border-radius: 50%"]),
+  .page-enter [style*="width: 3"][style*="px"]:not(img):not([style*="height: 3"]):not([style*="border-radius: 50%"]),
+  .page-enter [style*="width: 4"][style*="px"]:not(img):not([style*="height: 4"]):not([style*="border-radius: 50%"]),
+  .page-enter [style*="width: 6"][style*="px"]:not(img):not([style*="height: 6"]):not([style*="border-radius: 50%"]),
+  .page-enter [style*="max-width: 7"], .page-enter [style*="max-width: 8"] { max-width: 100% !important; }
+  .page-enter aside[style*="width"], .page-enter [style*="flex: none"][style*="width: 3"] { width: auto !important; flex: 1 1 100% !important; }
+  .page-enter main { padding-left: 0 !important; padding-right: 0 !important; }
+
+  /* Rows of items wrap instead of overflowing. */
+  .page-enter [style*="display: flex"][style*="align-items: center"][style*="gap"]:not(button):not(a):not(label):not([role="tablist"]) { flex-wrap: wrap; }
+  .page-enter [role="tablist"], .page-enter [style*="display: flex; gap: 6px"], .page-enter [style*="display: flex; gap: 4px"] { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+
+  /* Large headings scale down. */
+  .page-enter [style*="font-size: 60px"], .page-enter [style*="font-size: 56px"] { font-size: 38px !important; }
+  .page-enter [style*="font-size: 44px"], .page-enter [style*="font-size: 40px"] { font-size: 30px !important; }
+  .page-enter [style*="font-size: 36px"], .page-enter [style*="font-size: 34px"] { font-size: 26px !important; }
+
+  /* Wide cover images in list rows get smaller. */
+  .page-enter [style*="width: 220px"][style*="height: 96px"] { width: 96px !important; height: 64px !important; }
+
+  /* Nothing may push the page wider than the screen. */
+  .page-enter { min-width: 0; overflow-wrap: break-word; }
+  .page-enter a[style*="height: 4"], .page-enter a[style*="height: 3"], .page-enter button { white-space: nowrap; flex-shrink: 0; }
+  .page-enter img { max-width: 100%; }
+  .pm-frame { padding-left: 14px !important; padding-right: 14px !important; }
+}
+@media (max-width: 900px) {
+  .pm-nav, .side-menu, .owner-aside { min-width: 0 !important; max-width: 100% !important; box-sizing: border-box; }
+  .pm-header > * { min-width: 0; }
+  .side-frame > *, .owner-frame > * { min-width: 0; max-width: 100%; }
+  /* Overlays positioned from one side (hero captions, badges) stay on screen. */
+  .page-enter [style*="position: absolute"][style*="left: 28px"],
+  .page-enter [style*="position: absolute"][style*="left: 40px"] { right: 16px !important; left: 16px !important; }
+}
+@media (max-width: 900px) {
+  /* Header: logo and icons on the first row, the menu on its own scrolling row below. */
+  .pm-header .pm-nav { order: 3 !important; flex: 1 1 100% !important; }
+
+  /* Side-by-side panes (flex rows with wide gaps) stack vertically. */
+  .page-enter [style*="display: flex"][style*="gap: 20px"]:not([style*="flex-direction: column"]):not([style*="align-items: center"]),
+  .page-enter [style*="display: flex"][style*="gap: 24px"]:not([style*="flex-direction: column"]):not([style*="align-items: center"]),
+  .page-enter [style*="display: flex"][style*="gap: 28px"]:not([style*="flex-direction: column"]):not([style*="align-items: center"]),
+  .page-enter [style*="display: flex"][style*="gap: 32px"]:not([style*="flex-direction: column"]):not([style*="align-items: center"]),
+  .page-enter [style*="display: flex"][style*="gap: 40px"]:not([style*="flex-direction: column"]):not([style*="align-items: center"]),
+  .page-enter [style*="display: flex"][style*="gap: 48px"]:not([style*="flex-direction: column"]):not([style*="align-items: center"]),
+  .page-enter section[style*="display: flex"]:not([style*="flex-direction: column"]):not([style*="align-items: center"]) { flex-direction: column !important; height: auto !important; }
+  .page-enter [style*="gap: 24px"] > [style*="flex: none"], .page-enter section[style*="display: flex"] > [style*="flex: none"],
+  .page-enter [style*="gap: 32px"] > [style*="flex: none"], .page-enter [style*="gap: 40px"] > [style*="flex: none"] { width: auto !important; max-width: 100% !important; }
+
+  /* Settings menus (Playmn ID) scroll sideways above the form. */
+  .page-enter section > div:first-child:has(> a[href="/security"]) { display: flex !important; flex-direction: row !important; overflow-x: auto; width: auto !important; gap: 4px; scrollbar-width: none; }
+  .page-enter section > div:first-child:has(> a[href="/security"]) > * { flex: none; }
+}
+@media (max-width: 900px) {
+  /* Page headers (landing, Classic, Cubiq) grow when their items wrap instead of overlapping. */
+  .page-enter header { height: auto !important; min-height: 56px; flex-wrap: wrap; row-gap: 10px; padding-top: 10px; padding-bottom: 10px; }
+}

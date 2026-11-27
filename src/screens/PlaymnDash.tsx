@@ -25,7 +25,7 @@ function ServerCard({ s, i }: { s: OwnedServer; i: number }) {
         <span style={{fontSize: "13px", color: "#8E8E96"}}>{s.gameAddress ?? `${s.slug}.playmn.app`}</span>
         <div style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px"}}>
           {s.connected ? <Link style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "500", textDecoration: "none", display: "flex", justifyContent: "center", alignItems: "center", gap: "8px"}} to="/design/editor">{"Edit site"}</Link> : <Link style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "500", textDecoration: "none", display: "flex", justifyContent: "center", alignItems: "center", gap: "8px"}} to={`/owner/connect?server=${s.id}`}>{"Connect"}</Link>}
-          <Link style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", textDecoration: "none", display: "flex", justifyContent: "center", alignItems: "center", gap: "8px"}} to="/s/cubiq/admin-dashboard">{"Admin"}</Link>
+          <Link style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", textDecoration: "none", display: "flex", justifyContent: "center", alignItems: "center", gap: "8px"}} to="/s/cubiq/admin">{"Admin"}</Link>
         </div>
       </div>
     </div>
