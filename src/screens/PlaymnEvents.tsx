@@ -1,5 +1,9 @@
-// Events: live cup and upcoming events. Started from the generated design page; keeps its exact styles.
-import { Link } from "react-router-dom";
+// Events: real events from /api/events in the design's styles; the design's examples show until a server publishes one.
+import { useCallback, useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { type PlaymnEvent, eventWhen } from "../data/events";
+import { api } from "../lib/api";
+import { loginPath, useSession } from "../lib/session";
 import { useStored } from "../lib/store";
 
 const UPCOMING = [
@@ -8,7 +12,7 @@ const UPCOMING = [
   { id: "bedwars-duos", when: "Dec 7 · 21:00", name: "Bedwars Duos", server: "Mongol Bedwars", slots: (me: number) => `${12 + me} teams` },
 ];
 
-export default function PlaymnEvents() {
+function ExampleEvents() {
   const [joined, setJoined] = useStored<string[]>("events:registered", []);
   const isIn = (id: string) => joined.includes(id);
   const toggle = (id: string) => setJoined(isIn(id) ? joined.filter((x) => x !== id) : [...joined, id]);
@@ -22,5 +26,71 @@ export default function PlaymnEvents() {
             );
           })}</div></section></div>{" "}
     </>
+  );
+}
+
+const btn = {height: "44px", padding: "0 18px", borderRadius: "10px", fontSize: "14px", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer", fontFamily: "inherit"} as const;
+
+export default function PlaymnEvents() {
+  const [events, setEvents] = useState<PlaymnEvent[] | null>(null);
+  const load = useCallback(() => api<{ events: PlaymnEvent[] }>("/events").then((r) => setEvents(r.events)).catch(() => setEvents([])), []);
+  useEffect(() => { load(); }, [load]);
+  if (events === null) return <div style={{height: "60vh"}} aria-busy="true" />;
+  return events.length ? <RealEvents events={events} reload={load} /> : <ExampleEvents />;
+}
+
+function RealEvents({ events, reload }: { events: PlaymnEvent[]; reload: () => void }) {
+  const { user } = useSession();
+  const navigate = useNavigate();
+  const [err, setErr] = useState("");
+  const hero = events.find((e) => e.status === "Live") ?? events[0];
+  const rest = events.filter((e) => e !== hero);
+  const closed = (e: PlaymnEvent) => (e.signupsClose ?? e.startsAt) <= Date.now();
+  const toggle = (e: PlaymnEvent) => {
+    if (!user) return navigate(loginPath("/events"));
+    setErr("");
+    api(`/events/${e.id}/register`, { method: e.mine ? "DELETE" : "POST" }).then(reload).catch((x: Error) => setErr(x.message));
+  };
+  const regLabel = (e: PlaymnEvent) => (e.mine ? "Registered" : closed(e) ? "Sign-ups closed" : (e.registered ?? 0) >= e.players ? "Full" : "Register");
+  const details = (e: PlaymnEvent) => [`${e.teamSize}`, e.match, e.format, e.minTier, e.prizes[0] && `Prize: ${e.prizes[0]}`].filter(Boolean).join(" · ");
+  return (
+    <div style={{display: "flex", flexDirection: "column", gap: "40px", paddingTop: "16px"}}>
+      <section className="hero-row" style={{padding: "32px", borderRadius: "20px", background: "#121214", display: "flex", alignItems: "center", gap: "28px", flexWrap: "wrap"}}>
+        <span style={{width: "72px", height: "72px", borderRadius: "18px", background: "#4F5BEA22", display: "flex", alignItems: "center", justifyContent: "center", flex: "none"}}><svg width="34" height="34" viewBox="0 0 24 24" fill="#4F5BEA" style={{color: "#4F5BEA", flex: "none"}} aria-hidden="true"><rect x="10.7" y="1" width="2.6" height="19" rx="1.3" transform="rotate(45 12 12)" /><rect x="10.7" y="1" width="2.6" height="19" rx="1.3" transform="rotate(-45 12 12)" /><rect x="2.5" y="15" width="7" height="3" rx="1.5" transform="rotate(45 6 16.5)" /><rect x="14.5" y="15" width="7" height="3" rx="1.5" transform="rotate(-45 18 16.5)" /></svg></span>
+        <div style={{flex: "1", minWidth: "220px"}}>
+          <div style={{fontSize: "13px", color: "#4F5BEA", fontWeight: "600"}}>{hero.status === "Live" ? `Live now · ${hero.server}` : `${eventWhen(hero.startsAt)} · ${hero.server}`}</div>
+          <div style={{marginTop: "6px", fontSize: "34px", fontWeight: "800", letterSpacing: "-0.02em"}}>{hero.name}</div>
+          <div style={{marginTop: "6px"}}><span style={{fontSize: "14px", color: "#8E8E96"}}>{details(hero)}</span></div>
+        </div>
+        <div style={{display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap"}}>
+          <span style={{fontSize: "13px", color: "#8E8E96"}}>{`${hero.registered ?? 0} / ${hero.players}`}</span>
+          <Link to={`/server/${hero.slug}`} style={{...btn, background: "#19191C", color: "#EDEDEF", fontWeight: "500"}}>{"Server"}</Link>
+          <button type="button" aria-pressed={!!hero.mine} disabled={!hero.mine && (closed(hero) || (hero.registered ?? 0) >= hero.players)} onClick={() => toggle(hero)} style={{...btn, background: hero.mine ? "#19191C" : "#4F5BEA", color: hero.mine ? "#EDEDEF" : "#FFF", fontWeight: "600", opacity: !hero.mine && closed(hero) ? 0.5 : 1}}>{regLabel(hero)}</button>
+        </div>
+      </section>
+      {err && <div role="alert" style={{marginTop: "-24px", fontSize: "13px", color: "#FF8A5B"}}>{err}</div>}
+      {hero.prizes.length > 0 && (
+        <section>
+          <div style={{display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "18px"}}><h2 style={{margin: "0", fontSize: "26px", letterSpacing: "-0.02em"}}>{"Prizes"}</h2></div>
+          {hero.prizes.map((p, i) => (
+            <div key={i} style={{display: "flex", alignItems: "center", gap: "12px", padding: "14px 0", borderTop: "1px solid #19191C", fontSize: "14px"}}>
+              <span style={{width: "28px", height: "28px", borderRadius: "8px", background: "#222226", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "13px", fontWeight: "700"}}>{i + 1}</span>{p}
+            </div>
+          ))}
+        </section>
+      )}
+      <section>
+        <div style={{display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "18px"}}><h2 style={{margin: "0", fontSize: "26px", letterSpacing: "-0.02em"}}>{"Upcoming"}</h2></div>
+        {rest.length === 0 && <div style={{padding: "14px 0", borderTop: "1px solid #19191C", fontSize: "14px", color: "#8E8E96"}}>Nothing else scheduled yet.</div>}
+        <div className="card-grid" style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "16px"}}>{rest.map((e) => (
+          <button key={e.id} type="button" aria-pressed={!!e.mine} aria-label={`${e.mine ? "Leave" : "Register for"} ${e.name}, ${eventWhen(e.startsAt)}`} onClick={() => toggle(e)} disabled={!e.mine && closed(e)} style={{padding: "18px", borderRadius: "16px", background: "#121214", textDecoration: "none", color: "#EDEDEF", display: "flex", flexDirection: "column", gap: "10px", border: "0", cursor: "pointer", textAlign: "left", fontFamily: "inherit", boxShadow: e.mine ? "inset 0 0 0 1px #4F5BEA" : undefined}}>
+            <span style={{fontSize: "13px", color: "#4F5BEA", fontWeight: "600"}}>{e.status === "Live" ? "Live now" : eventWhen(e.startsAt)}</span>
+            <span style={{fontSize: "17px", fontWeight: "700"}}>{e.name}</span>
+            <span style={{fontSize: "13px", color: "#8E8E96"}}>{`${e.mode} · ${e.teamSize} · ${e.match}`}</span>
+            <span style={{display: "flex", justifyContent: "space-between", fontSize: "13px", color: "#8E8E96", width: "100%"}}><span>{e.server}</span><span>{e.mine ? `Registered · ${e.registered} / ${e.players}` : `${e.registered ?? 0} / ${e.players}`}</span></span>
+          </button>
+        ))}</div>
+      </section>
+    </div>
   );
 }

@@ -308,6 +308,31 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ server: { ...publicServer(row), owner: row.owner, staff: staff.map((m) => ({ name: m.name, role: m.role, avatar: avatarOf(m) })) } });
   }
 
+  if (path === "/events" && method === "GET") {
+    const { results } = await env.DB.prepare(`SELECT ${EVENT_COLS}, s.name AS server, s.slug, s.logo,
+        (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id) AS registered,
+        EXISTS(SELECT 1 FROM event_registrations r WHERE r.event_id = e.id AND r.user_id = ?) AS mine
+      FROM events e JOIN servers s ON s.id = e.server_id
+      WHERE e.published = 1 AND e.on_network = 1 AND e.ended_at IS NULL AND s.connected_at IS NOT NULL AND e.starts_at > ?
+      ORDER BY e.starts_at LIMIT 30`).bind(user?.id ?? "", now() - 6 * 3600e3).all<EventRow & { server: string; slug: string; logo: string | null; registered: number; mine: number }>();
+    return json({ events: results.map((r) => ({ ...eventOut(r), server: r.server, slug: r.slug, logo: r.logo, registered: r.registered, mine: !!r.mine })) });
+  }
+  const reg = path.match(/^\/events\/([\w-]+)\/register$/);
+  if (reg && (method === "POST" || method === "DELETE")) {
+    if (!user) return fail(401, "Sign in to register.");
+    const ev = await env.DB.prepare(`SELECT ${EVENT_COLS}, (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id) AS registered FROM events e WHERE e.id = ? AND e.published = 1 AND e.ended_at IS NULL`)
+      .bind(reg[1]).first<EventRow & { registered: number }>();
+    if (!ev) return fail(404, "Event not found.");
+    if (method === "DELETE") {
+      await env.DB.prepare("DELETE FROM event_registrations WHERE event_id = ? AND user_id = ?").bind(ev.id, user.id).run();
+      return json({ ok: true });
+    }
+    if ((ev.signups_close ?? ev.starts_at) <= now()) return fail(400, "Sign-ups are closed.");
+    if (ev.registered >= ev.players) return fail(400, "This event is full.");
+    await env.DB.prepare("INSERT OR IGNORE INTO event_registrations (event_id, user_id, at) VALUES (?, ?, ?)").bind(ev.id, user.id, now()).run();
+    return json({ ok: true });
+  }
+
   if (path === "/seasons" && method === "GET") {
     const { results } = await env.DB.prepare(`SELECT ${SEASON_COLS}, s.name AS server, s.slug, s.logo, s.accent FROM seasons x JOIN servers s ON s.id = x.server_id
       WHERE x.announced = 1 AND x.on_calendar = 1 AND s.connected_at IS NOT NULL AND (x.ended_at IS NULL OR x.ended_at > ?) AND (x.ends_at IS NULL OR x.ends_at > ?)
@@ -320,6 +345,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (!user) return fail(401, "Sign in first.");
     if (path.startsWith("/owner/team")) return team(req, env, user, path, method);
     if (path.startsWith("/owner/seasons")) return ownerSeasons(req, env, user, path, method);
+    if (path.startsWith("/owner/events")) return ownerEvents(req, env, user, path, method);
     if (path === "/owner/servers" && method === "GET") {
       const { results } = await env.DB.prepare(`SELECT ${SERVER_COLS} FROM servers WHERE owner_id = ? ORDER BY created_at`).bind(user.id).all<ServerRow>();
       return json({ servers: results.map(publicServer) });
@@ -842,6 +868,78 @@ async function ownerSeasons(req: Request, env: Env, user: User, path: string, me
   }
   if (method === "DELETE") {
     await env.DB.prepare("DELETE FROM seasons WHERE id = ?").bind(row.id).run();
+    return json({ ok: true });
+  }
+  return fail(405, "Method not allowed.");
+}
+
+// ---------- Events ----------
+type EventRow = { id: string; server_id: string; name: string; mode: string; format: string; players: number; match: string; team_size: string; signups_close: number | null; starts_at: number; min_tier: string; on_network: number; prizes: string; published: number; ended_at: number | null; created_at: number };
+const EVENT_COLS = "e.id, e.server_id, e.name, e.mode, e.format, e.players, e.match, e.team_size, e.signups_close, e.starts_at, e.min_tier, e.on_network, e.prizes, e.published, e.ended_at, e.created_at";
+const EVENT_OPTIONS = {
+  mode: ["Sword", "Axe", "Crystal", "UHC", "Pot", "Mace"], format: ["Single elimination", "Double elimination", "Round robin"],
+  players: [8, 16, 32, 64, 128], match: ["Best of 1", "Best of 3", "Best of 5"], team: ["1v1", "2v2", "3v3", "4v4"],
+  tier: ["", "LT5 or higher", "LT4 or higher", "LT3 or higher", "LT2 or higher", "HT1 only"],
+};
+function eventStatus(r: EventRow) {
+  if (!r.published) return "Draft";
+  if (r.ended_at) return "Ended";
+  return r.starts_at <= now() ? "Live" : "Upcoming";
+}
+function eventOut(r: EventRow) {
+  let prizes: string[] = [];
+  try { prizes = JSON.parse(r.prizes); } catch { /* keep empty */ }
+  return { id: r.id, serverId: r.server_id, name: r.name, mode: r.mode, format: r.format, players: r.players, match: r.match, teamSize: r.team_size,
+    signupsClose: r.signups_close, startsAt: r.starts_at, minTier: r.min_tier, onNetwork: !!r.on_network, prizes, status: eventStatus(r) };
+}
+type EventInput = { serverId?: string; name?: string; mode?: string; format?: string; players?: number; match?: string; teamSize?: string; signupsClose?: number | null; startsAt?: number; minTier?: string; onNetwork?: boolean; prizes?: string[]; publish?: boolean };
+function eventFields(b: EventInput) {
+  const O = EVENT_OPTIONS;
+  const name = (b.name ?? "").trim().slice(0, 40);
+  if (name.length < 2) return "Give the event a name.";
+  if (!O.mode.includes(b.mode ?? "") || !O.format.includes(b.format ?? "") || !O.players.includes(b.players ?? 0) || !O.match.includes(b.match ?? "") || !O.team.includes(b.teamSize ?? "") || !O.tier.includes(b.minTier ?? "")) return "Pick an option for every field.";
+  const ok = (d: unknown) => typeof d === "number" && d > 1e12 && d < 4e12;
+  if (!ok(b.startsAt)) return "Pick when it starts.";
+  if (b.signupsClose != null && (!ok(b.signupsClose) || b.signupsClose > (b.startsAt as number))) return "Sign-ups have to close before it starts.";
+  const prizes = (b.prizes ?? []).slice(0, 3).map((x) => String(x).trim().slice(0, 60));
+  return { name, mode: b.mode!, format: b.format!, players: b.players!, match: b.match!, team_size: b.teamSize!, signups_close: b.signupsClose ?? null, starts_at: b.startsAt as number,
+    min_tier: b.minTier ?? "", on_network: b.onNetwork === false ? 0 : 1, prizes: JSON.stringify(prizes) };
+}
+async function ownerEvents(req: Request, env: Env, user: User, path: string, method: string): Promise<Response> {
+  if (path === "/owner/events" && method === "GET") {
+    const { results } = await env.DB.prepare(`SELECT ${EVENT_COLS}, s.name AS server, (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id) AS registered
+      FROM events e JOIN servers s ON s.id = e.server_id WHERE s.owner_id = ? ORDER BY e.starts_at DESC`).bind(user.id).all<EventRow & { server: string; registered: number }>();
+    return json({ events: results.map((r) => ({ ...eventOut(r), server: r.server, registered: r.registered })) });
+  }
+  if (path === "/owner/events" && method === "POST") {
+    const b = (await body<EventInput>(req)) ?? {};
+    const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(b.serverId ?? "", user.id).first();
+    if (!srv) return fail(400, "Pick one of your servers.");
+    const f = eventFields(b);
+    if (typeof f === "string") return fail(400, f);
+    const eid = id();
+    await env.DB.prepare("INSERT INTO events (id, server_id, name, mode, format, players, match, team_size, signups_close, starts_at, min_tier, on_network, prizes, published, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(eid, b.serverId, f.name, f.mode, f.format, f.players, f.match, f.team_size, f.signups_close, f.starts_at, f.min_tier, f.on_network, f.prizes, b.publish ? 1 : 0, now()).run();
+    return json({ id: eid }, 201);
+  }
+  const one = path.match(/^\/owner\/events\/([\w-]+)(\/end)?$/);
+  if (!one) return fail(404, "Not found.");
+  const row = await env.DB.prepare(`SELECT ${EVENT_COLS} FROM events e JOIN servers s ON s.id = e.server_id WHERE e.id = ? AND s.owner_id = ?`).bind(one[1], user.id).first<EventRow>();
+  if (!row) return fail(404, "Event not found.");
+  if (one[2] && method === "POST") {
+    await env.DB.prepare("UPDATE events SET ended_at = ? WHERE id = ?").bind(now(), row.id).run();
+    return json({ ok: true });
+  }
+  if (method === "PATCH") {
+    const b2 = (await body<EventInput>(req)) ?? {};
+    const f = eventFields(b2);
+    if (typeof f === "string") return fail(400, f);
+    await env.DB.prepare("UPDATE events SET name = ?, mode = ?, format = ?, players = ?, match = ?, team_size = ?, signups_close = ?, starts_at = ?, min_tier = ?, on_network = ?, prizes = ?, published = MAX(published, ?) WHERE id = ?")
+      .bind(f.name, f.mode, f.format, f.players, f.match, f.team_size, f.signups_close, f.starts_at, f.min_tier, f.on_network, f.prizes, b2.publish ? 1 : 0, row.id).run();
+    return json({ ok: true });
+  }
+  if (method === "DELETE") {
+    await env.DB.prepare("DELETE FROM events WHERE id = ?").bind(row.id).run();
     return json({ ok: true });
   }
   return fail(405, "Method not allowed.");
