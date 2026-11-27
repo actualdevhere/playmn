@@ -1,0 +1,10 @@
+{
+  // Cloudflare Workers static-assets deploy for the built site (npm run build -> dist/).
+  "name": "playmn",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    // Client-side routes (/servers, /feed, …) fall back to index.html.
+    "not_found_handling": "single-page-application"
+  }
+}
