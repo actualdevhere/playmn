@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import { avatar } from "../lib/avatar";
 
-type Thread = { id: string; with: string; lastText: string; lastFromMe: boolean; lastAt: number; unread: number; request: boolean };
+type Thread = { id: string; with: string; avatar?: string | null; lastText: string; lastFromMe: boolean; lastAt: number; unread: number; request: boolean };
 type Message = { id: string; mine: boolean; text: string; at: number };
 
-const AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
 const FILTERS = ["All", "Unread", "Requests"] as const;
 const time = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 const dayLabel = (at: number) => {
@@ -90,7 +90,7 @@ export default function MessagesLive() {
         <div style={{display: "flex", flexDirection: "column", gap: "8px", overflowY: "auto", minHeight: "0"}}>
           {list.map((t) => (
             <button key={t.id} type="button" aria-current={t.id === openId} onClick={() => open(t.id)} style={{display: "flex", alignItems: "center", gap: "12px", padding: "12px", borderRadius: "12px", background: t.id === openId ? "#19191C" : "transparent", border: "0", cursor: "pointer", color: "#EDEDEF", textAlign: "left", fontFamily: "inherit", width: "100%"}}>
-              <img src={AVATAR} alt="" width="40" height="40" style={{width: "40px", height: "40px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} />
+              <img src={avatar(t.avatar).src} alt="" width="40" height="40" style={{width: "40px", height: "40px", flex: "none", borderRadius: "4px", ...avatar(t.avatar).style}} />
               <div style={{flex: "1", minWidth: "0"}}><div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "500"}}>{t.with}{t.request && <span style={{fontSize: "11px", color: "#FBBF24"}}>Request</span>}</div><div style={{fontSize: "13px", color: "#8E8E96", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis"}}>{t.lastFromMe ? "You: " : ""}{t.lastText || "No messages yet"}</div></div>
               {t.unread > 0 && <span style={{minWidth: "20px", height: "20px", borderRadius: "10px", background: "#4F5BEA", fontSize: "11px", fontWeight: "700", display: "flex", alignItems: "center", justifyContent: "center"}}>{t.unread}</span>}
             </button>
@@ -110,7 +110,7 @@ export default function MessagesLive() {
           </form>
         ) : (
           <>
-            <div style={{display: "flex", alignItems: "center", gap: "12px", paddingBottom: "14px", borderBottom: "1px solid #19191C"}}><img src={AVATAR} alt="" width="40" height="40" style={{width: "40px", height: "40px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} /><div style={{flex: "1"}}><div style={{fontSize: "15px", fontWeight: "600"}}>{convo.with}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>Playmn player</div></div></div>
+            <div style={{display: "flex", alignItems: "center", gap: "12px", paddingBottom: "14px", borderBottom: "1px solid #19191C"}}><img src={avatar(convo.avatar).src} alt="" width="40" height="40" style={{width: "40px", height: "40px", flex: "none", borderRadius: "4px", ...avatar(convo.avatar).style}} /><div style={{flex: "1"}}><div style={{fontSize: "15px", fontWeight: "600"}}>{convo.with}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>Playmn player</div></div></div>
             <div style={{flex: "1", display: "flex", flexDirection: "column", gap: "12px", minHeight: "0", overflowY: "auto"}}>
               <div style={{flex: "1"}} />
               {messages.map((m, i) => (

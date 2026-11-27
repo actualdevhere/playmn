@@ -115,9 +115,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === "/me" && method === "GET") {
     const u = await currentUser(req, env);
     if (!u) return json({ user: null });
-    const extra = await env.DB.prepare("SELECT discord_name, pw_hash != '' AS has_password FROM users WHERE id = ?").bind(u.id)
-      .first<{ discord_name: string | null; has_password: number }>();
-    return json({ user: { ...u, discord: extra?.discord_name ?? null, hasPassword: !!extra?.has_password } });
+    const extra = await env.DB.prepare("SELECT discord_id, discord_name, discord_avatar, discord_banner, pw_hash != '' AS has_password FROM users WHERE id = ?").bind(u.id)
+      .first<{ discord_id: string | null; discord_name: string | null; discord_avatar: string | null; discord_banner: string | null; has_password: number }>();
+    return json({ user: { ...u, discord: extra?.discord_name ?? null, hasPassword: !!extra?.has_password,
+      avatar: extra ? avatarOf(extra) : null, banner: discordImage("banners", extra?.discord_id ?? null, extra?.discord_banner ?? null, 600) } });
   }
 
   // ---------- Discord sign-in (OAuth2) ----------
@@ -128,7 +129,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (!u) return fail(401, "Sign in first.");
     const row = await env.DB.prepare("SELECT pw_hash FROM users WHERE id = ?").bind(u.id).first<{ pw_hash: string }>();
     if (!row?.pw_hash) return fail(400, "Set a Playmn password first, so you can still sign in.");
-    await env.DB.prepare("UPDATE users SET discord_id = NULL, discord_name = NULL WHERE id = ?").bind(u.id).run();
+    await env.DB.prepare("UPDATE users SET discord_id = NULL, discord_name = NULL, discord_avatar = NULL, discord_banner = NULL WHERE id = ?").bind(u.id).run();
     return json({ ok: true });
   }
 
@@ -161,9 +162,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   // Posts
   if (path === "/posts" && method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT p.id, p.server, p.text, p.images, p.attach, p.created_at AS at, u.name AS author, p.user_id = ? AS mine FROM posts p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 50",
-    ).bind(user?.id ?? "").all<{ images: string; mine: number }>();
-    return json({ posts: results.map((p) => ({ ...p, images: JSON.parse(p.images), mine: !!p.mine })) });
+      "SELECT p.id, p.server, p.text, p.images, p.attach, p.created_at AS at, u.name AS author, u.discord_id, u.discord_avatar, p.user_id = ? AS mine FROM posts p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 50",
+    ).bind(user?.id ?? "").all<{ images: string; mine: number; discord_id: string | null; discord_avatar: string | null }>();
+    return json({ posts: results.map(({ discord_id, discord_avatar, ...p }) => ({ ...p, images: JSON.parse(p.images), mine: !!p.mine, avatar: avatarOf({ discord_id, discord_avatar }) })) });
   }
   if (path === "/posts" && method === "POST") {
     const denied = needUser(); if (denied) return denied;
@@ -172,7 +173,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const images = Array.isArray(b?.images) ? b!.images.filter((s) => typeof s === "string" && s.startsWith("/")).slice(0, 4) : [];
     const attach = ["match", "lfg", "poll"].includes(b?.attach ?? "") ? b!.attach : null;
     if (!text && !images.length && !attach) return fail(400, "Write something first.");
-    const post = { id: id(), server: (b?.server ?? "Cubiq").slice(0, 40), text, images, attach, at: now(), author: user!.name, mine: true };
+    const me = await env.DB.prepare("SELECT discord_id, discord_avatar FROM users WHERE id = ?").bind(user!.id).first<{ discord_id: string | null; discord_avatar: string | null }>();
+    const post = { id: id(), server: (b?.server ?? "Cubiq").slice(0, 40), text, images, attach, at: now(), author: user!.name, mine: true, avatar: me ? avatarOf(me) : null };
     await env.DB.prepare("INSERT INTO posts (id, user_id, server, text, images, attach, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
       .bind(post.id, user!.id, post.server, text, JSON.stringify(images), attach, post.at).run();
     await notifyMentions(env, user!, text, `post on ${post.server}`, "/feed");
@@ -189,16 +191,17 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === "/replies" && method === "GET") {
     const key = url.searchParams.get("post") ?? "";
     const { results } = await env.DB.prepare(
-      "SELECT r.id, r.text, r.created_at AS at, u.name AS author, r.user_id = ? AS mine FROM replies r JOIN users u ON u.id = r.user_id WHERE r.post_key = ? ORDER BY r.created_at",
-    ).bind(user?.id ?? "", key).all<{ mine: number }>();
-    return json({ replies: results.map((r) => ({ ...r, mine: !!r.mine })) });
+      "SELECT r.id, r.text, r.created_at AS at, u.name AS author, u.discord_id, u.discord_avatar, r.user_id = ? AS mine FROM replies r JOIN users u ON u.id = r.user_id WHERE r.post_key = ? ORDER BY r.created_at",
+    ).bind(user?.id ?? "", key).all<{ mine: number; discord_id: string | null; discord_avatar: string | null }>();
+    return json({ replies: results.map(({ discord_id, discord_avatar, ...r }) => ({ ...r, mine: !!r.mine, avatar: avatarOf({ discord_id, discord_avatar }) })) });
   }
   if (path === "/replies" && method === "POST") {
     const denied = needUser(); if (denied) return denied;
     const b = await body<{ post?: string; text?: string }>(req);
     const text = (b?.text ?? "").trim().slice(0, 2000);
     if (!b?.post || !text) return fail(400, "Write a reply first.");
-    const reply = { id: id(), text, at: now(), author: user!.name, mine: true };
+    const me = await env.DB.prepare("SELECT discord_id, discord_avatar FROM users WHERE id = ?").bind(user!.id).first<{ discord_id: string | null; discord_avatar: string | null }>();
+    const reply = { id: id(), text, at: now(), author: user!.name, mine: true, avatar: me ? avatarOf(me) : null };
     await env.DB.prepare("INSERT INTO replies (id, post_key, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)")
       .bind(reply.id, b.post.slice(0, 80), user!.id, text, reply.at).run();
     const author = await postAuthor(env, b.post);
@@ -295,12 +298,16 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL`)
       .bind(pub[1]).first<ServerRow & { owner: string }>();
     if (!row) return fail(404, "Server not found.");
-    return json({ server: { ...publicServer(row), owner: row.owner } });
+    const { results: staff } = await env.DB.prepare(`SELECT u.name, u.discord_id, u.discord_avatar, t.role FROM team_members t JOIN users u ON u.id = t.user_id
+      WHERE t.owner_id = (SELECT owner_id FROM servers WHERE id = ?) AND (t.server_id IS NULL OR t.server_id = ?) ORDER BY CASE t.role WHEN 'Admin' THEN 0 WHEN 'Moderator' THEN 1 ELSE 2 END, u.name`)
+      .bind(row.id, row.id).all<{ name: string; discord_id: string | null; discord_avatar: string | null; role: string }>();
+    return json({ server: { ...publicServer(row), owner: row.owner, staff: staff.map((m) => ({ name: m.name, role: m.role, avatar: avatarOf(m) })) } });
   }
 
   // ---------- Owner dashboard: servers ----------
   if (path.startsWith("/owner/")) {
     if (!user) return fail(401, "Sign in first.");
+    if (path.startsWith("/owner/team")) return team(req, env, user, path, method);
     if (path === "/owner/servers" && method === "GET") {
       const { results } = await env.DB.prepare(`SELECT ${SERVER_COLS} FROM servers WHERE owner_id = ? ORDER BY created_at`).bind(user.id).all<ServerRow>();
       return json({ servers: results.map(publicServer) });
@@ -385,6 +392,58 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   return fail(404, "Not found.");
 }
 
+// ---------- Team ----------
+
+const ROLES = ["Admin", "Moderator", "Builder"];
+
+async function team(req: Request, env: Env, owner: User, path: string, method: string): Promise<Response> {
+  const lastSeen = "(SELECT MAX(created_at) FROM sessions s WHERE s.user_id = u.id)";
+  if (path === "/owner/team" && method === "GET") {
+    const me = await env.DB.prepare(`SELECT u.id, u.name, u.discord_id, u.discord_avatar, ${lastSeen} AS seen FROM users u WHERE u.id = ?`).bind(owner.id)
+      .first<{ id: string; name: string; discord_id: string | null; discord_avatar: string | null; seen: number | null }>();
+    const { results } = await env.DB.prepare(`SELECT u.id, u.name, u.discord_id, u.discord_avatar, t.role, t.server_id, srv.name AS server_name, ${lastSeen} AS seen
+      FROM team_members t JOIN users u ON u.id = t.user_id LEFT JOIN servers srv ON srv.id = t.server_id WHERE t.owner_id = ? ORDER BY t.added_at`)
+      .bind(owner.id).all<{ id: string; name: string; discord_id: string | null; discord_avatar: string | null; role: string; server_id: string | null; server_name: string | null; seen: number | null }>();
+    return json({ members: [
+      { id: me!.id, name: me!.name, avatar: avatarOf(me!), role: "Owner", serverId: null, access: "Everything", lastSeen: me!.seen, you: true },
+      ...results.map((m) => ({ id: m.id, name: m.name, avatar: avatarOf(m), role: m.role, serverId: m.server_id, access: m.server_name ?? "All servers", lastSeen: m.seen, you: false })),
+    ] });
+  }
+  const checkServer = async (serverId: string | null | undefined) =>
+    !serverId || !!(await env.DB.prepare("SELECT 1 FROM servers WHERE id = ? AND owner_id = ?").bind(serverId, owner.id).first());
+  if (path === "/owner/team" && method === "POST") {
+    const b = await body<{ who?: string; role?: string; serverId?: string | null }>(req);
+    const who = (b?.who ?? "").trim().replace(/^@/, "");
+    if (!who) return fail(400, "Enter a Playmn name or Discord username.");
+    if (!ROLES.includes(b?.role ?? "")) return fail(400, "Pick a role.");
+    if (!(await checkServer(b?.serverId))) return fail(400, "Unknown server.");
+    const member = await env.DB.prepare("SELECT id, name FROM users WHERE name = ? OR discord_name = ? COLLATE NOCASE LIMIT 1").bind(who, who).first<User>();
+    if (!member) return fail(404, `No Playmn account for "${who}". They need to sign in to Playmn once first.`);
+    if (member.id === owner.id) return fail(400, "You're the owner already.");
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM team_members WHERE owner_id = ?").bind(owner.id).first<{ n: number }>();
+    if ((count?.n ?? 0) >= 50) return fail(400, "Teams can have up to 50 people.");
+    await env.DB.prepare("INSERT INTO team_members (owner_id, user_id, role, server_id, added_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner_id, user_id) DO UPDATE SET role = excluded.role, server_id = excluded.server_id")
+      .bind(owner.id, member.id, b!.role, b?.serverId || null, now()).run();
+    const where = b?.serverId ? (await env.DB.prepare("SELECT name FROM servers WHERE id = ?").bind(b.serverId).first<{ name: string }>())?.name : "all their servers";
+    await notify(env, member.id, owner.id, { category: "Servers", title: `${owner.name} added you to their team`, detail: `${b!.role} · ${where}`, link: "/owner" });
+    return json({ ok: true }, 201);
+  }
+  const one = path.match(/^\/owner\/team\/([\w-]+)$/);
+  if (one && method === "PATCH") {
+    const b = await body<{ role?: string; serverId?: string | null }>(req);
+    if (b?.role !== undefined && !ROLES.includes(b.role)) return fail(400, "Pick a role.");
+    if (b?.serverId !== undefined && !(await checkServer(b.serverId))) return fail(400, "Unknown server.");
+    await env.DB.prepare("UPDATE team_members SET role = COALESCE(?, role), server_id = CASE WHEN ? THEN ? ELSE server_id END WHERE owner_id = ? AND user_id = ?")
+      .bind(b?.role ?? null, b?.serverId !== undefined ? 1 : 0, b?.serverId || null, owner.id, one[1]).run();
+    return json({ ok: true });
+  }
+  if (one && method === "DELETE") {
+    await env.DB.prepare("DELETE FROM team_members WHERE owner_id = ? AND user_id = ?").bind(owner.id, one[1]).run();
+    return json({ ok: true });
+  }
+  return fail(404, "Not found.");
+}
+
 // ---------- Notifications ----------
 
 type NotifyInput = { category: "Forum" | "Servers" | "Ranked" | "Achievements"; title: string; detail?: string; link: string; dedupe?: string };
@@ -417,7 +476,7 @@ async function dm(req: Request, env: Env, user: User, path: string, method: stri
   // Conversations with the other person, last message and unread count.
   if (path === "/dm" && method === "GET") {
     const { results } = await env.DB.prepare(`
-      SELECT t.id, t.accepted, t.started_by, t.last_at, o.id AS other_id, o.name AS other_name,
+      SELECT t.id, t.accepted, t.started_by, t.last_at, o.id AS other_id, o.name AS other_name, o.discord_id, o.discord_avatar,
         (SELECT text FROM dm_messages m WHERE m.thread_id = t.id ORDER BY created_at DESC LIMIT 1) AS last_text,
         (SELECT from_user FROM dm_messages m WHERE m.thread_id = t.id ORDER BY created_at DESC LIMIT 1) AS last_from,
         (SELECT COUNT(*) FROM dm_messages m WHERE m.thread_id = t.id AND m.from_user != ?1
@@ -425,9 +484,9 @@ async function dm(req: Request, env: Env, user: User, path: string, method: stri
       FROM dm_threads t JOIN users o ON o.id = CASE WHEN t.user_a = ?1 THEN t.user_b ELSE t.user_a END
       WHERE t.user_a = ?1 OR t.user_b = ?1 ORDER BY t.last_at DESC LIMIT 100`).bind(user.id).all<{
         id: string; accepted: number; started_by: string; last_at: number; other_id: string; other_name: string;
-        last_text: string | null; last_from: string | null; unread: number }>();
+        last_text: string | null; last_from: string | null; unread: number; discord_id: string | null; discord_avatar: string | null }>();
     return json({ threads: results.map((t) => ({
-      id: t.id, with: t.other_name, lastText: t.last_text ?? "", lastFromMe: t.last_from === user.id, lastAt: t.last_at,
+      id: t.id, with: t.other_name, avatar: avatarOf(t), lastText: t.last_text ?? "", lastFromMe: t.last_from === user.id, lastAt: t.last_at,
       unread: t.unread, request: !t.accepted && t.started_by !== user.id,
     })) });
   }
@@ -497,6 +556,13 @@ async function sendDm(env: Env, user: User, threadId: string, text: string) {
 
 // ---------- Discord ----------
 
+/** Discord CDN URL for an avatar/banner hash (animated ones start with a_). */
+function discordImage(kind: "avatars" | "banners", discordId: string | null, hash: string | null, size: number) {
+  if (!discordId || !hash) return null;
+  return `https://cdn.discordapp.com/${kind}/${discordId}/${hash}.${hash.startsWith("a_") ? "gif" : "png"}?size=${size}`;
+}
+const avatarOf = (r: { discord_id?: string | null; discord_avatar?: string | null }) => discordImage("avatars", r.discord_id ?? null, r.discord_avatar ?? null, 128);
+
 const DISCORD = "https://discord.com";
 const OAUTH_COOKIE = "pm_oauth";
 
@@ -562,7 +628,7 @@ async function discordFinish(req: Request, env: Env, url: URL, code: string, nex
   const { access_token } = (await tokenRes.json()) as { access_token: string };
   const meRes = await fetch(`${DISCORD}/api/users/@me`, { headers: { authorization: `Bearer ${access_token}` } });
   if (!meRes.ok) return backTo(url, "/logins?error=discord-failed", [clear]);
-  const d = (await meRes.json()) as { id: string; username: string; global_name?: string | null };
+  const d = (await meRes.json()) as { id: string; username: string; global_name?: string | null; avatar?: string | null; banner?: string | null };
 
   const owner = await env.DB.prepare("SELECT id, name FROM users WHERE discord_id = ?").bind(d.id).first<User>();
   const signedIn = await currentUser(req, env);
@@ -570,7 +636,8 @@ async function discordFinish(req: Request, env: Env, url: URL, code: string, nex
   // Signed in already: link Discord to this account.
   if (signedIn) {
     if (owner && owner.id !== signedIn.id) return backTo(url, `${next}${next.includes("?") ? "&" : "?"}error=discord-taken`, [clear]);
-    await env.DB.prepare("UPDATE users SET discord_id = ?, discord_name = ? WHERE id = ?").bind(d.id, d.username, signedIn.id).run();
+    await env.DB.prepare("UPDATE users SET discord_id = ?, discord_name = ?, discord_avatar = ?, discord_banner = ? WHERE id = ?")
+      .bind(d.id, d.username, d.avatar ?? null, d.banner ?? null, signedIn.id).run();
     return backTo(url, next, [clear]);
   }
 
@@ -581,8 +648,11 @@ async function discordFinish(req: Request, env: Env, url: URL, code: string, nex
     let name = base;
     for (let i = 2; await env.DB.prepare("SELECT 1 FROM users WHERE name = ?").bind(name).first(); i++) name = `${base}${i}`.slice(0, 16);
     user = { id: id(), name };
-    await env.DB.prepare("INSERT INTO users (id, name, pw_hash, pw_salt, created_at, discord_id, discord_name) VALUES (?, ?, '', '', ?, ?, ?)")
-      .bind(user.id, name, now(), d.id, d.username).run();
+    await env.DB.prepare("INSERT INTO users (id, name, pw_hash, pw_salt, created_at, discord_id, discord_name, discord_avatar, discord_banner) VALUES (?, ?, '', '', ?, ?, ?, ?, ?)")
+      .bind(user.id, name, now(), d.id, d.username, d.avatar ?? null, d.banner ?? null).run();
+  } else {
+    // Keep the pictures current each time they sign in with Discord.
+    await env.DB.prepare("UPDATE users SET discord_name = ?, discord_avatar = ?, discord_banner = ? WHERE id = ?").bind(d.username, d.avatar ?? null, d.banner ?? null, user.id).run();
   }
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")

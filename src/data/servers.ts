@@ -36,7 +36,7 @@ const DESIGN: Server[] = [
 
 export const exampleServers: Server[] = DESIGN.map((s) => ({ ...s, example: true, live: true }));
 
-export type ApiServer = { id: string; name: string; slug: string; accent: string; logo: string | null; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number; tags: string[]; description: string; createdAt: number; owner?: string };
+export type ApiServer = { id: string; name: string; slug: string; accent: string; logo: string | null; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number; tags: string[]; description: string; createdAt: number; owner?: string; staff?: { name: string; role: string; avatar: string | null }[] };
 
 /** Connected servers from the API, shaped like list entries. */
 export async function loadRealServers(): Promise<Server[]> {

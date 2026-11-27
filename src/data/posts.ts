@@ -1,7 +1,7 @@
 // Network posts from the API (worker/index.ts).
 export type Attach = "match" | "lfg" | "poll" | null;
-export type ApiPost = { id: string; server: string; text: string; images: string[]; attach: Attach; at: number; author: string; mine: boolean };
-export type ApiReply = { id: string; text: string; at: number; author: string; mine: boolean };
+export type ApiPost = { id: string; server: string; text: string; images: string[]; attach: Attach; at: number; author: string; mine: boolean; avatar?: string | null };
+export type ApiReply = { id: string; text: string; at: number; author: string; mine: boolean; avatar?: string | null };
 
 export function ago(at: number): string {
   const m = Math.max(0, Math.round((Date.now() - at) / 60000));

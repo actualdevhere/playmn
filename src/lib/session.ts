@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 
 // The signed-in Playmn account, read from the API and shared by every component.
-export type User = { id: string; name: string; discord?: string | null; hasPassword?: boolean };
+export type User = { id: string; name: string; discord?: string | null; hasPassword?: boolean; avatar?: string | null; banner?: string | null };
 type State = { user: User | null; loaded: boolean };
 
 let state: State = { user: null, loaded: false };
@@ -40,11 +40,13 @@ export function useSession() {
 export async function logIn(name: string, password: string) {
   const r = await api<{ user: User }>("/auth/login", { body: { name, password } });
   setSessionUser(r.user);
+  await refreshSession(); // full profile: Discord name, avatar, banner
   return r.user;
 }
 export async function register(name: string, password: string) {
   const r = await api<{ user: User }>("/auth/register", { body: { name, password } });
   setSessionUser(r.user);
+  await refreshSession();
   return r.user;
 }
 export async function logOut(everywhere = false) {

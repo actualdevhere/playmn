@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { ago, type ApiPost } from "../data/posts";
+import { avatar } from "../lib/avatar";
 import { Reaction } from "./social";
 import { TierBadge } from "./tier-badge";
 
@@ -12,7 +13,7 @@ export function MyPostCard({ p, onDelete, style }: { p: ApiPost; onDelete: () =>
   return (
     <article style={{padding: "16px 0", background: "transparent", display: "flex", flexDirection: "column", gap: "14px", borderRadius: "0", borderTop: "1px solid #222226", ...style}}>
       <div style={{display: "flex", alignItems: "center", gap: "10px"}}>
-        <img alt="" height="36" src="/blob/b10fc9c45160663da0fe5cef7fd93fa4.png" style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="36" />
+        <img alt="" height="36" src={avatar(p.avatar).src} style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...avatar(p.avatar).style}} width="36" />
         <div style={{flex: "1", minWidth: "0"}}>
           <div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}>{p.author}{p.mine && <TierBadge tier="LT2" />}</div>
           <div style={{marginTop: "3px", display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#8E8E96"}}>

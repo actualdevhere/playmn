@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { CONVOS } from "../data/messages";
+import { avatar } from "../lib/avatar";
 import { useNotifications } from "../lib/notifications";
 import { loginPath, logOut, useSession } from "../lib/session";
 import { useStored } from "../lib/store";
@@ -8,7 +9,6 @@ import { useStored } from "../lib/store";
 // The Playmn network app frame: the design's page frame and header, shared by every network page.
 
 const NAV = [["/", "Servers"], ["/ranked", "Ranked"], ["/tiers", "Tiers"], ["/season", "Seasons"], ["/events", "Events"], ["/feed", "Forum"]] as const;
-const AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
 const iconBtn: CSSProperties = {position: "relative", width: "38px", height: "38px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", background: "#121214", border: "0", cursor: "pointer", padding: "0"};
 const menu: CSSProperties = {position: "absolute", top: "48px", right: "0", zIndex: 50, borderRadius: "18px", background: "#19191C", boxShadow: "0 20px 50px rgba(0,0,0,.6), inset 0 0 0 1px #222226", overflow: "hidden"};
 const menuItem: CSSProperties = {display: "block", padding: "12px 18px", fontSize: "14px", color: "#EDEDEF", textDecoration: "none", borderTop: "1px solid #222226", background: "transparent", border: "0", width: "100%", textAlign: "left", cursor: "pointer", fontFamily: "inherit"};
@@ -76,7 +76,7 @@ function Account() {
   return (
     <div ref={ref} style={{position: "relative"}}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} style={{display: "flex", alignItems: "center", gap: "10px", color: "#EDEDEF", fontSize: "14px", background: "transparent", border: "0", padding: "0", cursor: "pointer", fontFamily: "inherit"}}>
-        <img src={AVATAR} alt="" width="34" height="34" style={{width: "34px", height: "34px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} />{user?.name ?? ""}
+        <img src={avatar(user?.avatar).src} alt="" width="34" height="34" style={{width: "34px", height: "34px", flex: "none", borderRadius: "4px", ...avatar(user?.avatar).style}} />{user?.name ?? ""}
       </button>
       {open && (
         <div role="menu" className="pop" style={{...menu, width: "220px"}}>

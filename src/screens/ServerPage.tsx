@@ -6,11 +6,11 @@ import { Link, useParams } from "react-router-dom";
 import { CopyIp, JoinButton } from "../components/server-actions";
 import type { ApiServer } from "../data/servers";
 import { api } from "../lib/api";
+import { avatar } from "../lib/avatar";
 
 const tag = {height: "24px", padding: "0 9px", borderRadius: "6px", background: "#19191C", fontSize: "12px", color: "#8E8E96", display: "inline-flex", alignItems: "center"} as const;
 const statBox = {padding: "4px 0 4px 18px", boxShadow: "inset 1px 0 0 #19191C"} as const;
 const box = {padding: "20px 0 0", borderTop: "1px solid #19191C"} as const;
-const AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
 
 export default function ServerPage() {
   const { slug = "" } = useParams();
@@ -67,7 +67,9 @@ export default function ServerPage() {
         <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 360px", gap: "16px", alignItems: "start"}}>
           <div style={box}><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "10px"}}>About</div><div style={{fontSize: "14px", lineHeight: "1.6", color: "#C9C9D1", whiteSpace: "pre-wrap"}}>{server.description || `${server.name} hasn't written a description yet.`}</div></div>
           <div style={box}><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "6px"}}>Staff</div>
-            <div style={{height: "50px", display: "flex", alignItems: "center", gap: "10px", borderTop: "1px solid #19191C"}}><img alt="" height="28" src={AVATAR} style={{width: "28px", height: "28px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="28" /><span style={{flex: "1", fontSize: "14px"}}>{server.owner}</span><span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#4F5BEA22", color: "#4F5BEA", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>Owner</span></div>
+            {[{ name: server.owner ?? "", role: "Owner", avatar: null as string | null }, ...(server.staff ?? [])].map((m) => (
+              <div key={m.name} style={{height: "50px", display: "flex", alignItems: "center", gap: "10px", borderTop: "1px solid #19191C"}}><img alt="" height="28" src={avatar(m.avatar).src} style={{width: "28px", height: "28px", flex: "none", borderRadius: "4px", ...avatar(m.avatar).style}} width="28" /><span style={{flex: "1", fontSize: "14px"}}>{m.name}</span><span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: m.role === "Owner" ? "#4F5BEA22" : m.role === "Admin" ? "#4ADE8022" : "#8E8E9622", color: m.role === "Owner" ? "#4F5BEA" : m.role === "Admin" ? "#4ADE80" : "#8E8E96", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>{m.role}</span></div>
+            ))}
           </div>
         </div>
       </div>
