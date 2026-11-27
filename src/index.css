@@ -12,3 +12,10 @@ body { margin: 0; background: #0a0a0b; }
   .pm-tools form[role="search"] { display: none !important; }
   .pm-nav { order: 3; flex-basis: 100%; overflow-x: auto; }
 }
+
+/* Owner dashboard on small screens: the sidebar becomes a scrolling row above the page. */
+@media (max-width: 900px) {
+  .owner-frame { flex-direction: column; }
+  .owner-aside { width: auto !important; flex-direction: row !important; overflow-x: auto; align-items: center; }
+  .owner-aside > * { flex: none; }
+}

@@ -83,6 +83,7 @@ function Account() {
         <div role="menu" style={{...menu, width: "220px"}}>
           <Link role="menuitem" to="/identity" style={{...menuItem, borderTop: "0"}}>Profile</Link>
           <Link role="menuitem" to="/edit-profile" style={{...menuItem, borderTop: "1px solid #222226"}}>Settings</Link>
+          <Link role="menuitem" to="/owner" style={{...menuItem, borderTop: "1px solid #222226"}}>Server dashboard</Link>
           <button role="menuitem" type="button" onClick={() => logOut().then(() => navigate("/logins"))} style={{...menuItem, borderTop: "1px solid #222226", color: "#FF8A5B"}}>Log out</button>
         </div>
       )}

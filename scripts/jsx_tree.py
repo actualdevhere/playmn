@@ -49,3 +49,14 @@ def strip_network_frame(s):
     # The layout sets the page basics, so the design's per-page <style> goes too.
     out = re.sub(r'\n\s*<style>\{"body\{[^\n]*\}</style>', '', out, count=1)
     return out.replace('{" "}{" "}', '', 1)
+
+
+def strip_owner_frame(s):
+    """Keep only the <main> of an owner-dashboard page; OwnerLayout draws the frame and sidebar."""
+    a = s.index('<div style={{width: "100%", minHeight:')
+    b = element_end(s, a)
+    main = [s[x:y] for x, y, _ in children(s, a) if s.startswith('<main', x)]
+    assert len(main) == 1
+    out = s[:a] + main[0] + s[b:]
+    out = re.sub(r'\n\s*<style>\{"body\{[^\n]*\}</style>', '', out, count=1)
+    return out.replace('{" "}{" "}', '', 1)

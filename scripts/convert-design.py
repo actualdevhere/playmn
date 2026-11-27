@@ -6,7 +6,7 @@ Writes src/pages/*.tsx, src/routes.ts and copies images to public/blob/.
 import json, os, re, shutil, sys
 from html.parser import HTMLParser
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from jsx_tree import strip_network_frame
+from jsx_tree import strip_network_frame, strip_owner_frame
 
 ROOT0 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT0, "design")
@@ -29,7 +29,15 @@ def camel(s):
 def kebab(s):
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "-", s).lower()
 
+# Server-owner dashboard pages, under /owner, rendered inside the shared OwnerLayout (sidebar).
+OWNER = {"PlaymnDash": "/owner", "PlaymnOwnerStats": "/owner/stats", "PlaymnOwnerAch": "/owner/stats/achievements",
+         "PlaymnOwnerSeasons": "/owner/seasons", "PlaymnEventSetup": "/owner/events", "PlaymnEventTypes": "/owner/events/new",
+         "PlaymnOwnerChat": "/owner/chat", "PlaymnOwnerDiscord": "/owner/discord", "PlaymnNetSettings": "/owner/network",
+         "PlaymnHostRanked": "/owner/ranked", "PlaymnMatchLog": "/owner/ranked/matches", "PlaymnOwnerSafety": "/owner/safety",
+         "PlaymnBilling": "/owner/billing", "PlaymnDomains": "/owner/domains", "PlaymnTeam": "/owner/team"}
+
 def route_for(name):
+    if name in OWNER: return OWNER[name]
     # Spec sheets showing several states of one UI; the app assembles them elsewhere.
     if name in ("PlaymnComposer", "PlaymnLogins"): return "/design/" + kebab(name[6:])
     if name == "PlaymnHome": return "/"
@@ -232,9 +240,9 @@ for name in names:
     src = ("// Generated from the design board " + name + ".dc.html by scripts/convert-design.py. Do not edit by hand.\n"
            + ('import { Link } from "react-router-dom";\n' if uses_link else "")
            + f"\nexport default function {comp}() {{\n  return (\n    <>\n      <style>{{{json.dumps(page_css)}}}</style>\n      {body_jsx}\n    </>\n  );\n}}\n")
-    if name in NETWORK:
-        src = strip_network_frame(src)
-        if src.count("Link") == 1:  # only the import is left
+    if name in NETWORK or name in OWNER:
+        src = strip_network_frame(src) if name in NETWORK else strip_owner_frame(src)
+        if "<Link" not in src:  # only the import is left
             src = src.replace('import { Link } from "react-router-dom";\n', "")
     open(os.path.join(ROOT, "src/pages", comp + ".tsx"), "w", encoding="utf-8").write(src)
     titles[name] = canvas["boards"].get(name + ".dc.html", {}).get("title") or name
@@ -251,7 +259,7 @@ for n in order:
     comp = re.sub(r"\W", "", n)
     # A hand-maintained screen (with behaviour) in src/screens/ takes over from the generated page.
     folder = "screens" if os.path.exists(os.path.join(ROOT, "src/screens", comp + ".tsx")) else "pages"
-    lines.append(f'  {{ path: {json.dumps(routes[n])}, title: {json.dumps(titles[n])}, Page: lazy(() => import("./{folder}/{comp}")){', layout: "network"' if n in NETWORK else ''} }},')
+    lines.append(f'  {{ path: {json.dumps(routes[n])}, title: {json.dumps(titles[n])}, Page: lazy(() => import("./{folder}/{comp}")){', layout: "network"' if n in NETWORK else ', layout: "owner"' if n in OWNER else ''} }},')
 lines.append("];\n")
 open(os.path.join(ROOT, "src/routes.ts"), "w").write("\n".join(lines))
 print(len(names), "pages,", len(used_blobs), "images")

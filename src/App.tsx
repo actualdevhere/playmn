@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
 import { lazy } from "react";
 import NetworkLayout from "./layouts/NetworkLayout";
+import OwnerLayout from "./layouts/OwnerLayout";
 import { routes } from "./routes";
 
 const Feed = lazy(() => import("./screens/PlaymnFeed"));
@@ -36,7 +37,10 @@ export default function App() {
             <Route path="/composer" element={<Feed />} />
             {routes.filter((r) => r.layout === "network").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
-          {routes.filter((r) => r.layout !== "network").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+          <Route element={<OwnerLayout />}>
+            {routes.filter((r) => r.layout === "owner").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+          </Route>
+          {routes.filter((r) => !r.layout).map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           <Route path="/pages" element={<AllPages />} />
           <Route path="*" element={<AllPages />} />
         </Routes>
