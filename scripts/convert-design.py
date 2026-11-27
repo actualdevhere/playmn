@@ -130,6 +130,13 @@ PAGE_NAV = {("PlaymnSetup", "Back"): "PlaymnHome", ("PlaymnPlugin", "Back"): "Pl
             ("PlaymnHome", "Features"): None}
 current = None
 
+# The Playmn ID settings menu is drawn as plain spans; make each item a link (no visual change).
+SETTINGS_PAGES = {"PlaymnEditProfile", "PlaymnSecurity", "PlaymnSkin", "PlaymnConnected", "PlaymnIdentity"}
+SETTINGS_NAV = {"Profile": "PlaymnEditProfile", "Game profiles": "PlaymnLinkGame", "Skin": "PlaymnSkin",
+                "Login & security": "PlaymnSecurity", "Connected apps": "PlaymnConnected",
+                "Notifications": "PlaymnNotifs", "Account standing": "PlaymnTrust"}
+SETTINGS_STYLE = 'height: 38px; padding: 0 12px; border-radius: 10px; display: flex; align-items: center; font-size: 14px; background:'
+
 def link_text(node):
     if isinstance(node, str): return node
     if node.tag == "svg": return ""
@@ -158,6 +165,12 @@ def emit(node, in_svg):
     attrs = {}
     for k, v in node.attrs:  # browsers keep the first of duplicate attributes
         attrs.setdefault(k, v)
+    if tag == "span" and current in SETTINGS_PAGES and attrs.get("style", "").startswith(SETTINGS_STYLE):
+        target = SETTINGS_NAV.get(re.sub(r"\s+", " ", link_text(node)).strip())
+        if target in routes:
+            tag = "Link"; uses_link = True
+            attrs["to"] = routes[target]
+            attrs["style"] = attrs["style"] + "; text-decoration: none"
     if tag == "a" and attrs.get("href") == "#":
         target = nav_target(node)
         if target and target in routes and target != current:
