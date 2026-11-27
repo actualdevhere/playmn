@@ -1,0 +1,44 @@
+package app.playmn.link;
+
+import com.google.gson.JsonObject;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/**
+ * Runs the plugin's real HTTP client against a Playmn API.
+ * Skipped unless -Dplaymn.api=<url> and -Dplaymn.code=<fresh link code> are given.
+ */
+class PlaymnApiTest {
+    private final String base = System.getProperty("playmn.api", "");
+    private final String code = System.getProperty("playmn.code", "");
+
+    @Test
+    void linksThenReportsPlayers() throws Exception {
+        Assumptions.assumeFalse(base.isBlank() || code.isBlank(), "no API given");
+        PlaymnApi api = new PlaymnApi(base, "test");
+
+        JsonObject bad = new JsonObject();
+        bad.addProperty("code", "PLM-0000-0000");
+        PlaymnApi.Result wrong = api.post("/plugin/link", bad, null);
+        assertFalse(wrong.ok());
+        assertTrue(wrong.error().contains("expired"), wrong.error());
+
+        JsonObject link = new JsonObject();
+        link.addProperty("code", code);
+        link.addProperty("platform", "Paper");
+        link.addProperty("version", "Paper 1.21.4");
+        link.addProperty("address", "play.plugin-test.mn");
+        PlaymnApi.Result linked = api.post("/plugin/link", link, null);
+        assertTrue(linked.ok(), linked.error());
+        String key = linked.body().get("apiKey").getAsString();
+        assertTrue(key.startsWith("pmk_"));
+
+        JsonObject beat = new JsonObject();
+        beat.addProperty("playersOnline", 7);
+        beat.addProperty("version", "Paper 1.21.4");
+        assertTrue(api.post("/plugin/heartbeat", beat, key).ok());
+        assertEquals(401, api.post("/plugin/heartbeat", beat, "pmk_wrong").status());
+    }
+}

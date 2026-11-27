@@ -1,0 +1,16 @@
+name: PlaymnLink
+version: '${version}'
+main: app.playmn.link.PlaymnLink
+api-version: '1.21'
+description: Connects this server to Playmn (playmn.app).
+website: https://playmn.app
+folia-supported: false
+commands:
+  playmn:
+    description: Link this server to Playmn.
+    usage: /playmn <link|status|unlink>
+    permission: playmn.admin
+permissions:
+  playmn.admin:
+    description: Link and manage the Playmn connection.
+    default: op

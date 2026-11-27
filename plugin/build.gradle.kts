@@ -1,0 +1,40 @@
+plugins {
+    java
+}
+
+group = "app.playmn"
+version = "0.1.0"
+
+repositories {
+    mavenCentral()
+    maven("https://repo.papermc.io/repository/maven-public/")
+}
+
+dependencies {
+    compileOnly("io.papermc.paper:paper-api:1.21.4-R0.1-SNAPSHOT")
+}
+
+java {
+    toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+}
+
+tasks.processResources {
+    filesMatching("plugin.yml") { expand("version" to project.version) }
+}
+
+tasks.jar {
+    archiveFileName.set("playmn-link-paper-${project.version}.jar")
+}
+
+dependencies {
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.google.code.gson:gson:2.11.0")
+}
+
+tasks.test {
+    useJUnitPlatform()
+    // Integration tests need a running API: `npx wrangler dev` (see plugin/README.md).
+    systemProperty("playmn.api", System.getProperty("playmn.api") ?: "")
+    systemProperty("playmn.code", System.getProperty("playmn.code") ?: "")
+}

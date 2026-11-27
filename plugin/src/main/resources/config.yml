@@ -1,0 +1,14 @@
+# Playmn Link — connects this server to Playmn.
+# Run /playmn link <code> with the code from your Playmn dashboard (Servers → Connect).
+
+# Playmn API address. Change only if your Playmn instance lives elsewhere.
+api-url: "https://playmn.playmn.workers.dev"
+
+# Address players use to join (shown on your Playmn page). Leave empty to keep the one on Playmn.
+address: ""
+
+# Set by /playmn link. Keep it secret: it lets this server report to your Playmn account.
+api-key: ""
+
+# How often to report players online, in seconds (minimum 15).
+heartbeat-seconds: 30
