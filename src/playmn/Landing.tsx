@@ -23,6 +23,7 @@ export default function Landing() {
           <nav className="pm-nav">
             {["Features", "Pricing", "Games", "Docs"].map((n) => <a key={n} href={"#" + n.toLowerCase()}>{n}</a>)}
           </nav>
+          <Link to="/network" className="pm-login">Network</Link>
           <a href="#" className="pm-login">Log in</a>
           <a href="#" className="pm-btn pm-primary"><DiscordIcon />Start free</a>
         </header>
