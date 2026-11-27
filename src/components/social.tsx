@@ -4,15 +4,17 @@ import { useStored } from "../lib/store";
 const ring = "inset 0 0 0 1px #4F5BEA";
 
 /** A reaction chip (diamond, emerald, star…). `mineAtStart` matches the design's highlighted chip. */
-export function Reaction({ id, base, mineAtStart = false, icon, label, style }: {
+export function Reaction({ id, base, mineAtStart = false, icon, label, style, inline = false }: {
   id: string; base: number; mineAtStart?: boolean; icon: ReactNode; label: string; style: CSSProperties;
+  /** Small text-style reaction (as on replies): highlights by colour instead of a ring. */
+  inline?: boolean;
 }) {
   const [mine, setMine] = useStored(`reaction:${id}`, mineAtStart);
   const count = base - (mineAtStart ? 1 : 0) + (mine ? 1 : 0);
-  const { boxShadow: _ignored, ...rest } = style;
+  const { boxShadow: _ignored, color, ...rest } = style;
   return (
     <button type="button" aria-pressed={mine} aria-label={`${label}, ${count}`} onClick={() => setMine(!mine)}
-      style={{ ...rest, ...(mine ? { boxShadow: ring } : {}), border: "0", cursor: "pointer", color: "#EDEDEF", fontFamily: "inherit" }}>
+      style={{ background: "transparent", padding: "0", fontSize: "inherit", ...rest, color: mine && inline ? "#4F5BEA" : color ?? "inherit", boxShadow: mine && !inline ? ring : undefined, border: "0", cursor: "pointer", fontFamily: "inherit" }}>
       {icon}{count.toLocaleString("en-US")}
     </button>
   );
