@@ -16,3 +16,10 @@ Routes: `/` Playmn landing, `/network`, `/servers`, `/ranked`, … (Playmn), `/a
 npm install
 npm run dev
 ```
+
+## Backend (Cloudflare)
+
+`worker/index.ts` is the API (Cloudflare Worker) at `/api/*`; the database is D1 (`playmn`, schema in `migrations/`).
+
+- Local: `npm run dev:api` (builds, migrates the local database, runs the Worker on :8787). `npm run dev` proxies `/api` to it.
+- Deploy: `npm run deploy` applies new migrations to the live database, then deploys.

@@ -1,26 +1,26 @@
 import type { CSSProperties } from "react";
-import { ago, type MyPost } from "../data/posts";
+import { ago, type ApiPost } from "../data/posts";
 import { Reaction } from "./social";
 import { TierBadge } from "./tier-badge";
 
-// A post written in this browser, drawn with the feed's photo-post styles.
+// A post from the network (API), drawn with the feed's photo-post styles.
 const chip: CSSProperties = {height: "32px", padding: "0 10px", borderRadius: "16px", background: "#19191C", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px"};
 const pix = (src: string) => <img alt="" aria-hidden="true" height="16" src={src} style={{width: "16px", height: "16px", flex: "none", imageRendering: "pixelated"}} width="16" />;
 const ATTACH_LABEL = { match: "Ranked match", lfg: "Looking for group", poll: "Poll" } as const;
 
-export function MyPostCard({ p, onDelete, style }: { p: MyPost; onDelete: () => void; style?: CSSProperties }) {
+export function MyPostCard({ p, onDelete, style }: { p: ApiPost; onDelete: () => void; style?: CSSProperties }) {
   return (
     <article style={{padding: "16px 0", background: "transparent", display: "flex", flexDirection: "column", gap: "14px", borderRadius: "0", borderTop: "1px solid #222226", ...style}}>
       <div style={{display: "flex", alignItems: "center", gap: "10px"}}>
         <img alt="" height="36" src="/blob/b10fc9c45160663da0fe5cef7fd93fa4.png" style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="36" />
         <div style={{flex: "1", minWidth: "0"}}>
-          <div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}>Steve<TierBadge tier="LT2" /></div>
+          <div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}>{p.author}{p.mine && <TierBadge tier="LT2" />}</div>
           <div style={{marginTop: "3px", display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#8E8E96"}}>
             <span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#222226", fontSize: "11px", fontWeight: "600", color: "#8E8E96", display: "inline-flex", alignItems: "center", gap: "5px"}}>{p.server}</span>
             <span>{ago(p.at)}</span>
           </div>
         </div>
-        <button type="button" onClick={onDelete} style={{border: "0", background: "transparent", color: "#8E8E96", fontSize: "13px", cursor: "pointer", fontFamily: "inherit"}}>Delete</button>
+        {p.mine && <button type="button" onClick={onDelete} style={{border: "0", background: "transparent", color: "#8E8E96", fontSize: "13px", cursor: "pointer", fontFamily: "inherit"}}>Delete</button>}
       </div>
       {p.text && <div style={{fontSize: "17px", fontWeight: "700", lineHeight: "1.35", whiteSpace: "pre-wrap"}}>{p.text}</div>}
       {p.attach && <span style={{alignSelf: "flex-start", height: "24px", padding: "0 10px", borderRadius: "12px", background: "#4F5BEA22", color: "#4F5BEA", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>{ATTACH_LABEL[p.attach]}</span>}

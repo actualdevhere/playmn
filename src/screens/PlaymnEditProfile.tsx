@@ -1,5 +1,5 @@
 // Edit Playmn ID profile, with live preview. Rebuilt from the generated design page with its exact styles.
-import { useRef, useState, type ChangeEvent, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { useStored } from "../lib/store";
 
@@ -36,6 +36,16 @@ export default function PlaymnEditProfile() {
   const avatarFile = useRef<HTMLInputElement>(null);
   const game = GAMES.find((g) => g.name === d.featured) ?? GAMES[0];
   const dirty = JSON.stringify(d) !== JSON.stringify(saved);
+  // The saved profile can arrive from the account after the page opens; show it unless you're mid-edit.
+  const savedJson = JSON.stringify(saved);
+  const [base, setBase] = useState(savedJson);
+  useEffect(() => {
+    if (savedJson !== base) {
+      if (JSON.stringify(d) === base) setD(saved);
+      setBase(savedJson);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedJson]);
 
   const set = (patch: Partial<Profile>) => { setD({ ...d, ...patch }); setStatus(""); };
   const pick = (e: ChangeEvent<HTMLInputElement>, done: (url: string) => void) => {

@@ -1,7 +1,7 @@
 // Connected apps and signed-in devices. Rebuilt from the generated design page with its exact styles.
 import type { CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useSession } from "../lib/session";
+import { logOut } from "../lib/session";
 import { useStored } from "../lib/store";
 
 const BTN: CSSProperties = {height: "44px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "500", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer"};
@@ -24,14 +24,13 @@ function Row({ title, detail, meta, action, onAction }: { title: string; detail:
 
 export default function PlaymnConnected() {
   const navigate = useNavigate();
-  const [, setSession] = useSession();
   const [removed, setRemoved] = useStored<string[]>("account:apps-removed", []);
   const [signedOut, setSignedOut] = useStored<string[]>("account:devices-signed-out", []);
   const signOut = (id: string) => {
-    if (id === "this") { setSession(null); navigate("/logins"); return; }
+    if (id === "this") { logOut().then(() => navigate("/logins")); return; }
     setSignedOut([...signedOut, id]);
   };
-  const signOutEverywhere = () => { setSignedOut(DEVICES.map((d) => d.id)); setSession(null); navigate("/logins"); };
+  const signOutEverywhere = () => { setSignedOut(DEVICES.map((d) => d.id)); logOut(true).then(() => navigate("/logins")); };
 
   return (
     <>

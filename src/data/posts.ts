@@ -1,6 +1,7 @@
-// Posts written in this browser (stand-in for the forum backend).
+// Network posts from the API (worker/index.ts).
 export type Attach = "match" | "lfg" | "poll" | null;
-export type MyPost = { id: string; text: string; server: string; images: string[]; attach: Attach; at: number };
+export type ApiPost = { id: string; server: string; text: string; images: string[]; attach: Attach; at: number; author: string; mine: boolean };
+export type ApiReply = { id: string; text: string; at: number; author: string; mine: boolean };
 
 export function ago(at: number): string {
   const m = Math.max(0, Math.round((Date.now() - at) / 60000));

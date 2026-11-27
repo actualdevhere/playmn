@@ -1,6 +1,7 @@
 // Login & security settings. Started from the generated design page; keeps its exact styles.
 import { useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
+import { api } from "../lib/api";
 import { useStored } from "../lib/store";
 
 const FIELD: CSSProperties = { height: "44px", padding: "0 14px", borderRadius: "10px", background: "#0A0A0B", border: "1px solid #2A2A2F", color: "#EDEDEF", fontSize: "14px", fontFamily: "inherit", outline: "0", width: "200px" };
@@ -29,8 +30,9 @@ export default function PlaymnSecurity() {
   const savePassword = () => {
     if (pw.length < 8) return setPwError("Use at least 8 characters.");
     if (pw !== pw2) return setPwError("The passwords don't match.");
-    setPwError(""); setPw(""); setPw2(""); setPwOpen(false);
-    setNotice("Password changed.");
+    api("/auth/password", { body: { password: pw } })
+      .then(() => { setPwError(""); setPw(""); setPw2(""); setPwOpen(false); setNotice("Password changed."); })
+      .catch((e: Error) => setPwError(e.message));
   };
 
   return (
