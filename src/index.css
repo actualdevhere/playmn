@@ -3,3 +3,12 @@ body { margin: 0; background: #0a0a0b; }
 /* Inputs that stand in for the design's static search/text boxes. */
 .design-input { padding: 0; margin: 0; }
 .design-input::placeholder { color: #8e8e96; opacity: 1; }
+
+/* Network header on small screens: menu scrolls sideways, search hides. */
+@media (max-width: 900px) {
+  .pm-frame { padding-left: 16px !important; padding-right: 16px !important; }
+  .pm-header { flex-wrap: wrap; height: auto !important; gap: 12px !important; padding: 12px 0; }
+  .pm-tools { margin-left: auto; gap: 10px !important; }
+  .pm-tools form[role="search"] { display: none !important; }
+  .pm-nav { order: 3; flex-basis: 100%; overflow-x: auto; }
+}

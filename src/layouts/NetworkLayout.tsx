@@ -1,0 +1,142 @@
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { CONVOS } from "../data/messages";
+import { NOTIFS } from "../data/notifications";
+import { logOut, useSession } from "../lib/session";
+import { useStored } from "../lib/store";
+
+// The Playmn network app frame: the design's page frame and header, shared by every network page.
+
+const NAV = [["/servers", "Servers"], ["/ranked", "Ranked"], ["/tiers", "Tiers"], ["/season", "Seasons"], ["/events", "Events"], ["/feed", "Forum"]] as const;
+// Pages whose design uses the wider frame.
+const WIDE = ["/feed", "/composer", "/post", "/server"];
+const AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
+const iconBtn: CSSProperties = {position: "relative", width: "38px", height: "38px", borderRadius: "10px", display: "flex", alignItems: "center", justifyContent: "center", background: "#121214", border: "0", cursor: "pointer", padding: "0"};
+const menu: CSSProperties = {position: "absolute", top: "48px", right: "0", zIndex: 50, borderRadius: "18px", background: "#19191C", boxShadow: "0 20px 50px rgba(0,0,0,.6), inset 0 0 0 1px #222226", overflow: "hidden"};
+const menuItem: CSSProperties = {display: "block", padding: "12px 18px", fontSize: "14px", color: "#EDEDEF", textDecoration: "none", borderTop: "1px solid #222226", background: "transparent", border: "0", width: "100%", textAlign: "left", cursor: "pointer", fontFamily: "inherit"};
+
+/** Closes a dropdown on outside click, Escape, or navigation. */
+function useDropdown() {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const click = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", click);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
+  }, [open]);
+  return { open, setOpen, ref };
+}
+
+function Badge({ n }: { n: number }) {
+  if (!n) return null;
+  return <span style={{position: "absolute", top: "-4px", right: "-4px", minWidth: "18px", height: "18px", padding: "0 5px", boxSizing: "border-box", borderRadius: "9px", background: "#4F5BEA", color: "#FFF", fontSize: "10px", fontWeight: "700", display: "flex", alignItems: "center", justifyContent: "center"}}>{n}</span>;
+}
+
+function Notifications() {
+  const { open, setOpen, ref } = useDropdown();
+  const [read, setRead] = useStored<string[]>("notifs:read", []);
+  const unread = NOTIFS.filter((n) => n.unread && !read.includes(n.id));
+  return (
+    <div ref={ref} style={{position: "relative"}}>
+      <button type="button" aria-label={`Notifications${unread.length ? `, ${unread.length} unread` : ""}`} aria-expanded={open} onClick={() => setOpen(!open)} style={iconBtn}>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill={unread.length ? "#EDEDEF" : "#8E8E96"} style={{flex: "none"}} aria-hidden="true"><path d="M12 2.5a6 6 0 0 1 6 6v3.6l1.6 2.6a1.5 1.5 0 0 1-1.3 2.3H5.7a1.5 1.5 0 0 1-1.3-2.3L6 12.1V8.5a6 6 0 0 1 6-6Z" /><rect x="9" y="18.5" width="6" height="3" rx="1.5" /></svg>
+        <Badge n={unread.length} />
+      </button>
+      {open && (
+        <div role="dialog" aria-label="Notifications" style={{...menu, width: "380px"}}>
+          <div style={{height: "52px", padding: "0 18px", display: "flex", alignItems: "center", fontSize: "15px", fontWeight: "700"}}><span style={{flex: "1"}}>Notifications</span><button type="button" onClick={() => setRead(NOTIFS.map((n) => n.id))} style={{fontSize: "13px", fontWeight: "400", color: "#4F5BEA", border: "0", background: "transparent", padding: "0", cursor: "pointer"}}>Mark all read</button></div>
+          {NOTIFS.slice(0, 5).map((n) => {
+            const isUnread = n.unread && !read.includes(n.id);
+            return (
+              <Link key={n.id} to={n.to} onClick={() => { if (!read.includes(n.id)) setRead([...read, n.id]); }} style={{padding: "12px 18px", display: "flex", gap: "12px", borderTop: "1px solid #222226", background: isUnread ? "#4F5BEA14" : "transparent", color: "#EDEDEF", textDecoration: "none"}}>
+                {n.icon ? <img alt="" src={n.icon} width="32" height="32" style={{width: "32px", height: "32px", flex: "none", imageRendering: "pixelated"}} /> : <span style={{width: "32px", height: "32px", flex: "none", borderRadius: "8px", background: "#222226"}} />}
+                <div style={{flex: "1", fontSize: "13px", lineHeight: "1.45"}}><b>{n.title}</b><div style={{fontSize: "12px", color: "#8E8E96"}}>{n.detail}</div><div style={{marginTop: "2px", fontSize: "12px", color: "#8E8E96"}}>{n.time}</div></div>
+                {isUnread && <span style={{width: "8px", height: "8px", marginTop: "6px", borderRadius: "50%", background: "#4F5BEA"}} />}
+              </Link>
+            );
+          })}
+          <Link to="/notif-list" style={{...menuItem, borderTop: "1px solid #222226", color: "#4F5BEA", textAlign: "center"}}>See all notifications</Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Account() {
+  const { user, loaded } = useSession();
+  const { open, setOpen, ref } = useDropdown();
+  const navigate = useNavigate();
+  if (loaded && !user) {
+    return <Link to="/logins" style={{height: "38px", padding: "0 16px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center"}}>Log in</Link>;
+  }
+  return (
+    <div ref={ref} style={{position: "relative"}}>
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} style={{display: "flex", alignItems: "center", gap: "10px", color: "#EDEDEF", fontSize: "14px", background: "transparent", border: "0", padding: "0", cursor: "pointer", fontFamily: "inherit"}}>
+        <img src={AVATAR} alt="" width="34" height="34" style={{width: "34px", height: "34px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} />{user?.name ?? ""}
+      </button>
+      {open && (
+        <div role="menu" style={{...menu, width: "220px"}}>
+          <Link role="menuitem" to="/identity" style={{...menuItem, borderTop: "0"}}>Profile</Link>
+          <Link role="menuitem" to="/edit-profile" style={{...menuItem, borderTop: "1px solid #222226"}}>Settings</Link>
+          <button role="menuitem" type="button" onClick={() => logOut().then(() => navigate("/logins"))} style={{...menuItem, borderTop: "1px solid #222226", color: "#FF8A5B"}}>Log out</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Search() {
+  const navigate = useNavigate();
+  const [q, setQ] = useState("");
+  return (
+    <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(`/servers${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`); }}
+      style={{width: "220px", height: "38px", padding: "0 12px", boxSizing: "border-box", borderRadius: "10px", background: "#121214", display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#8E8E96"}}>
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="#8E8E96" style={{color: "#8E8E96", flex: "none"}} aria-hidden="true"><path fillRule="evenodd" d="M10.5 3a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 3a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z" /><rect x="15" y="14" width="3" height="8" rx="1.5" transform="rotate(-45 16.5 18)" /></svg>
+      <input className="design-input" aria-label="Search players and servers" placeholder="Players, servers" value={q} onChange={(e) => setQ(e.target.value)} style={{flex: "1", minWidth: "0", border: "0", outline: "0", background: "transparent", color: "#EDEDEF", fontSize: "13px", fontFamily: "inherit"}} />
+    </form>
+  );
+}
+
+export function NetworkHeader() {
+  const [readIds] = useStored<string[]>("dm:read", []);
+  const unreadDms = CONVOS.reduce((n, c) => n + (readIds.includes(c.id) ? 0 : c.unread), 0);
+  return (
+    <header className="pm-header" style={{height: "72px", display: "flex", alignItems: "center", gap: "28px"}}>
+      <Link style={{display: "flex"}} to="/network"><img alt="Playmn" src="/blob/110ea224620a157ccbdaa0699f45c570.png" style={{height: "28px", width: "auto", flex: "none", display: "block"}} /></Link>
+      <nav className="pm-nav" aria-label="Main" style={{flex: "1", display: "flex", gap: "4px"}}>
+        {NAV.map(([to, label]) => (
+          <NavLink key={to} to={to} style={({ isActive }) => ({height: "36px", padding: "0 14px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", textDecoration: "none", flex: "none", background: isActive ? "#19191C" : "transparent", color: isActive ? "#EDEDEF" : "#8E8E96"})}>{label}</NavLink>
+        ))}
+      </nav>
+      <div className="pm-tools" style={{display: "flex", alignItems: "center", gap: "28px"}}>
+        <Search />
+        <Link aria-label={`Messages${unreadDms ? `, ${unreadDms} unread` : ""}`} style={iconBtn} to="/messages">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="#EDEDEF" style={{color: "#EDEDEF", flex: "none"}} aria-hidden="true"><path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 4v-4H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" /></svg>
+          <Badge n={unreadDms} />
+        </Link>
+        <Notifications />
+        <Account />
+      </div>
+    </header>
+  );
+}
+
+export default function NetworkLayout({ children }: { children?: ReactNode }) {
+  const { pathname } = useLocation();
+  const wide = WIDE.includes(pathname);
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  return (
+    <div style={{width: "100%", minHeight: "100vh", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF"}}>
+      <style>{"body{margin:0;background:#0A0A0B} a{color:#4F5BEA} a:hover{color:#FF6B6F} button{font-family:inherit}"}</style>
+      <div className="pm-frame" style={{maxWidth: wide ? "1320px" : "1240px", margin: "0 auto", padding: wide ? "0 32px 64px" : "0 40px 64px"}}>
+        <NetworkHeader />
+        {children ?? <Outlet />}
+      </div>
+    </div>
+  );
+}

@@ -18,3 +18,34 @@ def children(s, start):
             if depth == 0: cur = t.start()
             depth += 1
         i = t.end()
+
+
+
+def element_end(s, start):
+    """Offset just past the element whose opening tag starts at `start`."""
+    m = TAG.match(s, start)
+    if m.group(4):
+        return m.end()
+    depth, i = 1, m.end()
+    while True:
+        t = TAG.search(s, i)
+        if t.group(1):
+            depth -= 1
+            if depth == 0:
+                return t.end()
+        elif not t.group(4):
+            depth += 1
+        i = t.end()
+
+
+def strip_network_frame(s):
+    """Remove the design's page frame and header from a network page, keeping only the page body.
+    The shared NetworkLayout draws the frame and header instead."""
+    a = s.index('<div style={{width: "100%", minHeight:')
+    b = element_end(s, a)
+    inner = children(s, a)[0]
+    parts = [s[x:y] for x, y, _ in children(s, inner[0]) if not s.startswith('<header', x)]
+    out = s[:a] + ''.join(parts) + s[b:]
+    # The layout sets the page basics, so the design's per-page <style> goes too.
+    out = re.sub(r'\n\s*<style>\{"body\{[^\n]*\}</style>', '', out, count=1)
+    return out.replace('{" "}{" "}', '', 1)

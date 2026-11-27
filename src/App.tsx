@@ -1,6 +1,11 @@
 import { Suspense } from "react";
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { lazy } from "react";
+import NetworkLayout from "./layouts/NetworkLayout";
 import { routes } from "./routes";
+
+const Feed = lazy(() => import("./screens/PlaymnFeed"));
+const Login = lazy(() => import("./screens/Login"));
 
 // Every board from the design, by name, for browsing the whole design.
 function AllPages() {
@@ -24,7 +29,14 @@ export default function App() {
     <BrowserRouter>
       <Suspense fallback={null}>
         <Routes>
-          {routes.map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+          <Route path="/logins" element={<Login />} />
+          <Route path="/login" element={<Login />} />
+          <Route element={<NetworkLayout />}>
+            {/* New post opens as a dialog over the feed. */}
+            <Route path="/composer" element={<Feed />} />
+            {routes.filter((r) => r.layout === "network").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+          </Route>
+          {routes.filter((r) => r.layout !== "network").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           <Route path="/pages" element={<AllPages />} />
           <Route path="*" element={<AllPages />} />
         </Routes>
