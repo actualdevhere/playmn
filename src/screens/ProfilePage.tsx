@@ -46,8 +46,8 @@ export default function ProfilePage() {
         {p.banner && <img src={p.banner} alt="" aria-hidden="true" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 60%"}} />}
       </div>
       <div style={{display: "flex", alignItems: "flex-end", gap: "20px", marginTop: "-44px", padding: "0 24px", position: "relative", flexWrap: "wrap"}}>
-        <span style={{display: "flex", borderRadius: "16px", boxShadow: "0 0 0 4px #0A0A0B", position: "relative"}}>
-          <img src={av.src} alt="" width="96" height="96" style={{width: "96px", height: "96px", flex: "none", borderRadius: "4px", ...av.style}} />
+        <span style={{display: "flex", borderRadius: "12px", boxShadow: "0 0 0 4px #0A0A0B", position: "relative", background: "#0A0A0B"}}>
+          <img src={av.src} alt="" width="96" height="96" style={{width: "96px", height: "96px", flex: "none", ...av.style, borderRadius: "12px"}} />
           {p.online && <span title="Online" style={{position: "absolute", right: "-4px", bottom: "-4px", width: "18px", height: "18px", borderRadius: "50%", background: "#4ADE80", boxShadow: "0 0 0 4px #0A0A0B"}} />}
         </span>
         <div style={{flex: "1", minWidth: "200px"}}>

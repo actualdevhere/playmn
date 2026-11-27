@@ -10,6 +10,13 @@ import SuperAdminLayout from "./layouts/generated/SuperAdminLayout";
 // Sidebar areas generated from the design (scripts/convert-design.py).
 const SIDEBAR_LAYOUTS = { CubiqSite: CubiqSiteLayout, CubiqAdmin: CubiqAdminLayout, SuperAdmin: SuperAdminLayout } as const;
 import { routes } from "./routes";
+import { loginPath, useSession } from "./lib/session";
+
+function MyProfile() {
+  const { user, loaded } = useSession();
+  if (!loaded) return null;
+  return <Navigate to={user ? `/u/${user.name}` : loginPath("/identity")} replace />;
+}
 
 const Feed = lazy(() => import("./screens/PlaymnFeed"));
 const Login = lazy(() => import("./screens/Login"));
@@ -52,6 +59,7 @@ export default function App() {
             <Route path="/composer" element={<Feed />} />
             <Route path="/server/:slug" element={<ServerPage />} />
             <Route path="/u/:name" element={<ProfilePage />} />
+            <Route path="/identity" element={<MyProfile />} />
             {routes.filter((r) => r.layout === "network").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
           <Route element={<OwnerLayout />}>
