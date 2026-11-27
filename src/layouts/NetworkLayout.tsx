@@ -7,7 +7,7 @@ import { useStored } from "../lib/store";
 
 // The Playmn network app frame: the design's page frame and header, shared by every network page.
 
-const NAV = [["/servers", "Servers"], ["/ranked", "Ranked"], ["/tiers", "Tiers"], ["/season", "Seasons"], ["/events", "Events"], ["/feed", "Forum"]] as const;
+const NAV = [["/", "Servers"], ["/ranked", "Ranked"], ["/tiers", "Tiers"], ["/season", "Seasons"], ["/events", "Events"], ["/feed", "Forum"]] as const;
 // Pages whose design uses the wider frame.
 const WIDE = ["/feed", "/composer", "/post", "/server"];
 const AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
@@ -95,7 +95,7 @@ function Search() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   return (
-    <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(`/servers${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`); }}
+    <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(`/${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`); }}
       style={{width: "220px", height: "38px", padding: "0 12px", boxSizing: "border-box", borderRadius: "10px", background: "#121214", display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#8E8E96"}}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="#8E8E96" style={{color: "#8E8E96", flex: "none"}} aria-hidden="true"><path fillRule="evenodd" d="M10.5 3a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 3a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z" /><rect x="15" y="14" width="3" height="8" rx="1.5" transform="rotate(-45 16.5 18)" /></svg>
       <input className="design-input" aria-label="Search players and servers" placeholder="Players, servers" value={q} onChange={(e) => setQ(e.target.value)} style={{flex: "1", minWidth: "0", border: "0", outline: "0", background: "transparent", color: "#EDEDEF", fontSize: "13px", fontFamily: "inherit"}} />
@@ -111,7 +111,7 @@ export function NetworkHeader() {
       <Link style={{display: "flex"}} to="/network"><img alt="Playmn" src="/blob/110ea224620a157ccbdaa0699f45c570.png" style={{height: "28px", width: "auto", flex: "none", display: "block"}} /></Link>
       <nav className="pm-nav" aria-label="Main" style={{flex: "1", display: "flex", gap: "4px"}}>
         {NAV.map(([to, label]) => (
-          <NavLink key={to} to={to} style={({ isActive }) => ({height: "36px", padding: "0 14px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", textDecoration: "none", flex: "none", background: isActive ? "#19191C" : "transparent", color: isActive ? "#EDEDEF" : "#8E8E96"})}>{label}</NavLink>
+          <NavLink key={to} to={to} end={to === "/"} style={({ isActive }) => ({height: "36px", padding: "0 14px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", textDecoration: "none", flex: "none", background: isActive ? "#19191C" : "transparent", color: isActive ? "#EDEDEF" : "#8E8E96"})}>{label}</NavLink>
         ))}
       </nav>
       <div className="pm-tools" style={{display: "flex", alignItems: "center", gap: "28px"}}>

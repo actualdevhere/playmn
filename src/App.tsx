@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { BrowserRouter, Link, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { lazy } from "react";
 import NetworkLayout from "./layouts/NetworkLayout";
 import OwnerLayout from "./layouts/OwnerLayout";
@@ -25,11 +25,18 @@ function AllPages() {
   );
 }
 
+// Old address for the server list, which is now the home page.
+function ServersRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/${search}`} replace />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
       <Suspense fallback={null}>
         <Routes>
+          <Route path="/servers" element={<ServersRedirect />} />
           <Route path="/logins" element={<Login />} />
           <Route path="/login" element={<Login />} />
           <Route element={<NetworkLayout />}>

@@ -41,7 +41,8 @@ def route_for(name):
     if name == "PlaymnPlugin": return "/owner/connect"
     # Spec sheets showing several states of one UI; the app assembles them elsewhere.
     if name in ("PlaymnComposer", "PlaymnLogins"): return "/design/" + kebab(name[6:])
-    if name == "PlaymnHome": return "/"
+    if name == "PlaymnServers": return "/"          # players land on the server list
+    if name == "PlaymnHome": return "/for-owners"    # the pitch for server owners
     if name == "Main": return "/s/cubiq"
     if name == "Classic": return "/s/classic"
     if name.startswith("PlaymnSA"): return "/admin/" + kebab(name[8:])
