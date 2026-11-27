@@ -108,6 +108,36 @@ names = [f[:-8] for f in sorted(os.listdir(SRC)) if f.endswith(".dc.html")]
 routes = {n: route_for(n) for n in names}
 used_blobs, uses_link = set(), False
 
+# Dead "#" links in the design that clearly lead to another board, by page group and link text.
+def group(name):
+    if name.startswith("Classic"): return "classic"
+    if name.startswith("Playmn"): return "playmn"
+    if routes.get(name, "").startswith("/s/cubiq"): return "cubiq"
+    return None
+
+NAV = {
+    "classic": {"Home": "Classic", "Forum": "ClassicForum", "Votes": "ClassicVotes", "Vote": "ClassicVotes",
+                "Store": "ClassicStore", "Rules": "ClassicRules", "Log in": "PlaymnLogins", "Read": "ClassicForum"},
+    "cubiq": {"Log in": "Auth", "Read": "ForumPost", "Reply": "ForumPost", "Copy IP": "Join"},
+    "playmn": {"Log in": "PlaymnLogins", "Create account": "PlaymnLogins", "Leaderboard": "PlaymnBoards",
+               "Read": "PlaymnPost", "Reply": "PlaymnPost", "Feed": "PlaymnFeed", "Notifications": "PlaymnNotifList",
+               "Find match": "PlaymnInGame", "Join server": "PlaymnServer", "Register": "PlaymnEvents", "Watch": "PlaymnEvents"},
+}
+PAGE_NAV = {("PlaymnSetup", "Back"): "PlaymnHome", ("PlaymnPlugin", "Back"): "PlaymnSetup",
+            ("PlaymnHome", "Features"): None}
+current = None
+
+def link_text(node):
+    if isinstance(node, str): return node
+    if node.tag == "svg": return ""
+    return "".join(link_text(k) for k in node.kids)
+
+def nav_target(node):
+    text = re.sub(r"\s+", " ", link_text(node)).strip()
+    key = (current, text)
+    if key in PAGE_NAV: return PAGE_NAV[key]
+    return NAV.get(group(current), {}).get(text)
+
 def fix_url(v):
     def rep(m):
         used_blobs.add(m.group(1)); return f"/blob/{m.group(1)}.{blob_ext.get(m.group(1), 'png')}"
@@ -125,6 +155,10 @@ def emit(node, in_svg):
     attrs = {}
     for k, v in node.attrs:  # browsers keep the first of duplicate attributes
         attrs.setdefault(k, v)
+    if tag == "a" and attrs.get("href") == "#":
+        target = nav_target(node)
+        if target and target in routes and target != current:
+            attrs["href"] = target + ".dc.html"
     if tag == "a" and attrs.get("href", "").split("#")[0].endswith(".dc.html"):
         target = attrs["href"].split("#")[0][:-8]
         if target in routes:
@@ -158,6 +192,7 @@ os.makedirs(os.path.join(ROOT, "public/blob"), exist_ok=True)
 canvas = json.load(open(os.path.join(SRC, "canvas.json")))
 titles = {}
 for name in names:
+    current = name
     raw = open(os.path.join(SRC, name + ".dc.html"), encoding="utf-8").read()
     # Command placeholders like "/msg <player> <text>" are meant as literal text, not tags.
     raw = re.sub(r"<(player|name|text)>", r"&lt;\1&gt;", raw)
