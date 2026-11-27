@@ -221,7 +221,123 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ counts: Object.fromEntries(results.map((r) => [r.option, r.n])), mine: mine?.option ?? null });
   }
 
+  // ---------- Owner dashboard: servers ----------
+  if (path.startsWith("/owner/")) {
+    if (!user) return fail(401, "Sign in first.");
+    if (path === "/owner/servers" && method === "GET") {
+      const { results } = await env.DB.prepare(`SELECT ${SERVER_COLS} FROM servers WHERE owner_id = ? ORDER BY created_at`).bind(user.id).all<ServerRow>();
+      return json({ servers: results.map(publicServer) });
+    }
+    if (path === "/owner/servers" && method === "POST") {
+      const b = await body<{ name?: string; accent?: string; logo?: string | null; slug?: string }>(req);
+      const name = (b?.name ?? "").trim().slice(0, 32);
+      if (name.length < 2) return fail(400, "Give your server a name.");
+      const slug = slugify(b?.slug || name);
+      if (slug.length < 3) return fail(400, "The address needs at least 3 letters or numbers.");
+      if (RESERVED.has(slug)) return fail(409, "That address is reserved.");
+      const taken = await env.DB.prepare("SELECT 1 FROM servers WHERE slug = ?").bind(slug).first();
+      if (taken) return fail(409, `${slug}.playmn.app is taken. Try another name.`);
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM servers WHERE owner_id = ?").bind(user.id).first<{ n: number }>();
+      if ((count?.n ?? 0) >= 10) return fail(400, "You can have up to 10 servers.");
+      const logo = validLogo(b?.logo);
+      if (logo === false) return fail(400, "Logos must be PNG, JPG or WebP under 200 KB.");
+      const server = { id: id(), name, slug, accent: validAccent(b?.accent), logo };
+      await env.DB.prepare("INSERT INTO servers (id, owner_id, name, slug, accent, logo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(server.id, user.id, name, slug, server.accent, logo, now()).run();
+      return json({ server: { ...server, connected: false, playersOnline: 0, online: false } }, 201);
+    }
+    const one = path.match(/^\/owner\/servers\/([\w-]+)(\/link-code)?$/);
+    if (one) {
+      const row = await env.DB.prepare(`SELECT ${SERVER_COLS} FROM servers WHERE id = ? AND owner_id = ?`).bind(one[1], user.id).first<ServerRow>();
+      if (!row) return fail(404, "Server not found.");
+      if (one[2] && method === "POST") {
+        // A fresh one-time code for `/playmn link <code>`, valid 10 minutes.
+        const code = "PLM-" + randomCode(4) + "-" + randomCode(4);
+        await env.DB.prepare("UPDATE servers SET link_code = ?, link_expires_at = ? WHERE id = ?").bind(code, now() + 600_000, row.id).run();
+        return json({ code, expiresAt: now() + 600_000 });
+      }
+      if (!one[2] && method === "GET") return json({ server: publicServer(row) });
+      if (!one[2] && method === "PATCH") {
+        const b = await body<{ name?: string; accent?: string; logo?: string | null; gameAddress?: string }>(req);
+        const name = b?.name !== undefined ? b.name.trim().slice(0, 32) : row.name;
+        if (name.length < 2) return fail(400, "Give your server a name.");
+        const logo = b?.logo !== undefined ? validLogo(b.logo) : row.logo;
+        if (logo === false) return fail(400, "Logos must be PNG, JPG or WebP under 200 KB.");
+        const address = b?.gameAddress !== undefined ? b.gameAddress.trim().slice(0, 100) || null : row.game_address;
+        await env.DB.prepare("UPDATE servers SET name = ?, accent = ?, logo = ?, game_address = ? WHERE id = ?")
+          .bind(name, b?.accent !== undefined ? validAccent(b.accent) : row.accent, logo, address, row.id).run();
+        const updated = await env.DB.prepare(`SELECT ${SERVER_COLS} FROM servers WHERE id = ?`).bind(row.id).first<ServerRow>();
+        return json({ server: publicServer(updated!) });
+      }
+      if (!one[2] && method === "DELETE") {
+        await env.DB.prepare("DELETE FROM servers WHERE id = ?").bind(row.id).run();
+        return json({ ok: true });
+      }
+    }
+  }
+
+  // ---------- Minecraft plugin ----------
+  // The Playmn plugin links with the dashboard code, then authenticates with its API key.
+  if (path === "/plugin/link" && method === "POST") {
+    const b = await body<{ code?: string; platform?: string; version?: string; address?: string }>(req);
+    const code = (b?.code ?? "").trim().toUpperCase();
+    const row = code ? await env.DB.prepare("SELECT id, name FROM servers WHERE link_code = ? AND link_expires_at > ?").bind(code, now())
+      .first<{ id: string; name: string }>() : null;
+    if (!row) return fail(400, "That code is wrong or has expired. Get a new one on playmn.app.");
+    const key = "pmk_" + hex(crypto.getRandomValues(new Uint8Array(24)));
+    await env.DB.prepare("UPDATE servers SET link_code = NULL, link_expires_at = NULL, api_key_hash = ?, platform = ?, version = ?, game_address = COALESCE(?, game_address), connected_at = ?, last_seen_at = ? WHERE id = ?")
+      .bind(await sha256(key), (b?.platform ?? "").slice(0, 30) || null, (b?.version ?? "").slice(0, 40) || null, (b?.address ?? "").slice(0, 100) || null, now(), now(), row.id).run();
+    return json({ server: { id: row.id, name: row.name }, apiKey: key });
+  }
+  if (path === "/plugin/heartbeat" && method === "POST") {
+    const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const row = auth ? await env.DB.prepare("SELECT id FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string }>() : null;
+    if (!row) return fail(401, "Unknown server key.");
+    const b = await body<{ playersOnline?: number; version?: string }>(req);
+    const players = Math.max(0, Math.min(100_000, Math.floor(Number(b?.playersOnline) || 0)));
+    await env.DB.prepare("UPDATE servers SET players_online = ?, last_seen_at = ?, version = COALESCE(?, version) WHERE id = ?")
+      .bind(players, now(), b?.version?.slice(0, 40) ?? null, row.id).run();
+    return json({ ok: true });
+  }
+
   return fail(404, "Not found.");
+}
+
+// ---------- servers ----------
+
+type ServerRow = {
+  id: string; name: string; slug: string; accent: string; logo: string | null; game_address: string | null;
+  platform: string | null; version: string | null; connected_at: number | null; last_seen_at: number | null; players_online: number;
+};
+const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online";
+const RESERVED = new Set(["www", "api", "app", "admin", "mc", "play", "playmn", "support", "help", "status", "mail"]);
+const ACCENTS = ["#4F5BEA", "#10B981", "#EF4444", "#8B5CF6", "#F59E0B", "#EDEDEF"];
+
+function publicServer(r: ServerRow) {
+  // A server counts as online if the plugin checked in within the last 2 minutes.
+  const online = !!r.last_seen_at && now() - r.last_seen_at < 120_000;
+  return {
+    id: r.id, name: r.name, slug: r.slug, accent: r.accent, logo: r.logo, gameAddress: r.game_address,
+    platform: r.platform, version: r.version, connected: !!r.connected_at, online, playersOnline: online ? r.players_online : 0,
+  };
+}
+function slugify(s: string) {
+  return s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+}
+function validAccent(a?: string) {
+  return a && ACCENTS.includes(a.toUpperCase()) ? a.toUpperCase() : ACCENTS[0];
+}
+function validLogo(logo?: string | null): string | null | false {
+  if (!logo) return null;
+  if (!/^data:image\/(png|jpeg|webp);base64,/.test(logo) || logo.length > 280_000) return false;
+  return logo;
+}
+function randomCode(n: number) {
+  const alphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // no 0/O, 1/I
+  return [...crypto.getRandomValues(new Uint8Array(n))].map((b) => alphabet[b % alphabet.length]).join("");
+}
+async function sha256(s: string) {
+  return hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 }
 
 export default {

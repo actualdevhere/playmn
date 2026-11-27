@@ -19,3 +19,4 @@ body { margin: 0; background: #0a0a0b; }
   .owner-aside { width: auto !important; flex-direction: row !important; overflow-x: auto; align-items: center; }
   .owner-aside > * { flex: none; }
 }
+@media (max-width: 900px) { .setup-grid { grid-template-columns: 1fr !important; } }

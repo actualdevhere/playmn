@@ -38,6 +38,7 @@ OWNER = {"PlaymnDash": "/owner", "PlaymnOwnerStats": "/owner/stats", "PlaymnOwne
 
 def route_for(name):
     if name in OWNER: return OWNER[name]
+    if name == "PlaymnPlugin": return "/owner/connect"
     # Spec sheets showing several states of one UI; the app assembles them elsewhere.
     if name in ("PlaymnComposer", "PlaymnLogins"): return "/design/" + kebab(name[6:])
     if name == "PlaymnHome": return "/"
