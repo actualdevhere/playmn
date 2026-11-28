@@ -31,7 +31,7 @@ const ICON: Record<string, ReactNode> = {
 };
 const COPY = <><path d="M9 3h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Z" fillRule="evenodd" /><path d="M4 8v10a3 3 0 0 0 3 3h10" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2.2" /></>;
 const DISCORD = <path d="M19.27 5.33C17.94 4.71 16.5 4.26 15 4a.1.1 0 0 0-.07.03c-.18.33-.39.76-.53 1.09a16.1 16.1 0 0 0-4.8 0c-.14-.34-.35-.76-.54-1.09c-.01-.02-.04-.03-.07-.03c-1.5.26-2.930.71-4.27 1.33c-.01 0-.02.01-.03.02c-2.72 4.07-3.47 8.03-3.1 11.95c0 .02.01.04.03.05c1.8 1.32 3.53 2.12 5.24 2.65c.03.01.06 0 .07-.02c.4-.55.76-1.13 1.07-1.74c.02-.04 0-.08-.04-.09c-.57-.22-1.11-.48-1.64-.78c-.04-.02-.04-.08-.01-.11c.11-.08.22-.17.33-.25c.02-.02.05-.02.07-.01c3.44 1.57 7.15 1.57 10.55 0c.02-.01.05-.01.07.01c.11.09.22.17.33.26c.04.03.04.09-.01.11c-.52.31-1.07.56-1.640.78c-.04.01-.05.06-.04.09c.32.61.68 1.19 1.07 1.74c.03.01.06.02.09.01c1.72-.53 3.45-1.33 5.25-2.65c.02-.01.03-.03.03-.05c.44-4.53-.73-8.46-3.1-11.95c-.01-.01-.02-.02-.04-.02M8.52 14.91c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12c0 1.17-.84 2.12-1.89 2.12m6.97 0c-1.03 0-1.89-.95-1.89-2.12s.84-2.12 1.89-2.12c1.06 0 1.9.96 1.89 2.12c0 1.17-.83 2.12-1.89 2.12" />;
-const card: CSSProperties = {padding: "20px", borderRadius: "6px", background: "#121214", border: "1px solid #2A2A2F", display: "flex", flexDirection: "column", gap: "16px"};
+const card: CSSProperties = {padding: "20px", borderRadius: "6px", background: "#121214", border: "0", display: "flex", flexDirection: "column", gap: "16px"};
 const cardTitle: CSSProperties = {margin: "0", fontSize: "12px", fontWeight: "600", letterSpacing: ".08em", textTransform: "uppercase", color: "#8E8E96"};
 const kv = (k: ReactNode, v: ReactNode) => <div style={{display: "flex", justifyContent: "space-between", gap: "12px", fontSize: "14px"}}><span style={{color: "#8E8E96"}}>{k}</span><span>{v}</span></div>;
 const greyBtn: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", background: "#222226", color: "#EDEDEF", fontSize: "14px", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px"};
@@ -129,9 +129,9 @@ function Rules() {
       <Banner site={site} height="150px" pos="left 70%"><div style={{position: "relative", height: "100%", boxSizing: "border-box", padding: "28px", display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: "6px"}}><div style={{fontSize: "30px", fontWeight: "800", letterSpacing: "-0.02em"}}>{"Rules"}</div><div style={{fontSize: "14px", color: "#C9C9D1"}}>{site.brand.tagline || "Be kind. Play fair."}</div></div></Banner>
       <div className="site-grid" style={{display: "grid", gridTemplateColumns: site.brand.punishments.length ? "minmax(0,1fr) 320px" : "minmax(0,1fr)", gap: "24px", alignItems: "start"}}>
         <div style={{display: "flex", flexDirection: "column", gap: "0"}}>
-          {site.brand.rules.length === 0 && <div style={{padding: "16px 0", borderTop: "1px solid #222226", fontSize: "14px", color: "#8E8E96"}}>{"No rules posted yet."}</div>}
+          {site.brand.rules.length === 0 && <div style={{padding: "16px 0", borderTop: "1px solid #1C1C1F", fontSize: "14px", color: "#8E8E96"}}>{"No rules posted yet."}</div>}
           {site.brand.rules.map((x, i) => (
-            <div key={i} style={{display: "flex", gap: "16px", padding: "16px 0", borderTop: "1px solid #222226"}}>
+            <div key={i} style={{display: "flex", gap: "16px", padding: "16px 0", borderTop: "1px solid #1C1C1F"}}>
               <span style={{fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: "14px", color: "#8E8E96", width: "24px", flex: "none"}}>{String(i + 1).padStart(2, "0")}</span>
               <div><div style={{fontWeight: "500"}}>{x.title}</div>{x.text && <div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{x.text}</div>}</div>
             </div>))}
@@ -162,7 +162,7 @@ function Join() {
       <div style={{display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap"}}><span style={{marginRight: "auto"}} />
         <button type="button" className="site-accent" onClick={copy} style={{height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", color: "#FFFFFF", fontSize: "14px", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "8px", cursor: "pointer"}}><svg aria-hidden="true" fill="#FFFFFF" height="14" viewBox="0 0 24 24" width="14" style={{color: "#FFFFFF"}}>{COPY}</svg>{copied ? "Copied!" : "Copy IP"}</button></div>
       <Banner site={site} height="180px" pos="center 70%"><div style={{position: "relative", padding: "28px", display: "flex", flexDirection: "column", gap: "8px"}}><div style={{fontSize: "28px", fontWeight: "800", letterSpacing: "-0.02em"}}>{"Join"}</div><div style={{fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: "16px", wordBreak: "break-all"}}>{ip}</div></div></Banner>
-      <div style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "6px", background: "#121214", border: "1px solid #2A2A2F", alignSelf: "flex-start"}}>
+      <div style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "6px", background: "#121214", alignSelf: "flex-start"}}>
         <button type="button" aria-pressed={ed === "java"} onClick={() => setEd("java")} style={seg(ed === "java")}>{"Java edition"}</button>
         <button type="button" aria-pressed={ed === "bedrock"} onClick={() => setEd("bedrock")} style={seg(ed === "bedrock")}>{"Bedrock edition"}</button>
       </div>
@@ -182,7 +182,7 @@ function Join() {
         </section>
       </div>
       <section style={{...card, gap: "0"}}><h3 style={{...cardTitle, marginBottom: "4px"}}>{"First join"}</h3>
-        {[["1 · Join the server", "any launcher"], ["2 · Link Playmn", "type /playmn link in game"], ["3 · Same name everywhere", "profile, stats and store"]].map(([a, b]) => <div key={a} style={{display: "flex", alignItems: "center", gap: "12px", padding: "12px 0", borderTop: "1px solid #222226", flexWrap: "wrap"}}><span style={{fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: "14px", color: "#EDEDEF"}}>{a}</span><span style={{marginLeft: "auto", fontSize: "13px", color: "#8E8E96"}}>{b}</span></div>)}
+        {[["1 · Join the server", "any launcher"], ["2 · Link Playmn", "type /playmn link in game"], ["3 · Same name everywhere", "profile, stats and store"]].map(([a, b]) => <div key={a} style={{display: "flex", alignItems: "center", gap: "12px", padding: "12px 0", borderTop: "1px solid #1C1C1F", flexWrap: "wrap"}}><span style={{fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: "14px", color: "#EDEDEF"}}>{a}</span><span style={{marginLeft: "auto", fontSize: "13px", color: "#8E8E96"}}>{b}</span></div>)}
       </section>
     </Body>
   </>);
@@ -265,7 +265,7 @@ function PlayersCard({ serverId }: { serverId: string }) {
   return (
     <section style={card}>
       <div style={{display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap"}}><h3 style={cardTitle}>{`Players · ${days === 1 ? "24 h" : `${days} d`}`}</h3>
-        <span style={{marginLeft: "auto"}}><div style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "6px", background: "#121214", border: "1px solid #2A2A2F"}}>
+        <span style={{marginLeft: "auto"}}><div style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "6px", background: "#121214", border: "0"}}>
           {([[1, "24 h"], [7, "7 d"], [30, "30 d"]] as const).map(([d, t]) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} style={seg(days === d)}>{t}</button>)}
         </div></span></div>
       <div role="img" aria-label="Players online over time" style={{display: "flex", alignItems: "flex-end", gap: n > 24 ? "3px" : "4px", height: "160px"}}>
@@ -280,10 +280,10 @@ function AdminDashboard() {
   const site = useSite();
   const [d, setD] = useState<Dash | null>(null);
   useEffect(() => { api<Dash>(`/owner/servers/${site.id}/dashboard`).then(setD).catch(() => {}); }, [site.id]);
-  const stat = (k: string, v: string, x: string) => <div style={{padding: "2px 0 2px 16px", boxShadow: "inset 1px 0 0 #222226"}}><div style={{fontSize: "12px", color: "#8E8E96"}}>{k}</div><div style={{marginTop: "4px", fontSize: "20px", fontWeight: "600"}}>{v}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{x}</div></div>;
+  const stat = (k: string, v: string, x: string) => <div style={{padding: "2px 0 2px 16px", boxShadow: "inset 1px 0 0 #1C1C1F"}}><div style={{fontSize: "12px", color: "#8E8E96"}}>{k}</div><div style={{marginTop: "4px", fontSize: "20px", fontWeight: "600"}}>{v}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{x}</div></div>;
   const head: CSSProperties = {display: "grid", gridTemplateColumns: "1.4fr 1.6fr .8fr .6fr", gap: "16px", padding: "0 20px", height: "44px", alignItems: "center", fontSize: "12px", fontWeight: "600", letterSpacing: ".06em", textTransform: "uppercase", color: "#8E8E96"};
-  const row: CSSProperties = {display: "grid", gridTemplateColumns: "1.4fr 1.6fr .8fr .6fr", gap: "16px", alignItems: "center", padding: "0 20px", minHeight: "56px", borderTop: "1px solid #2A2A2F", fontSize: "14px"};
-  const outline: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "1px solid #2A2A2F", background: "#121214", color: "#EDEDEF", fontSize: "14px", textDecoration: "none", display: "inline-flex", alignItems: "center"};
+  const row: CSSProperties = {display: "grid", gridTemplateColumns: "1.4fr 1.6fr .8fr .6fr", gap: "16px", alignItems: "center", padding: "0 20px", minHeight: "56px", borderTop: "1px solid #1C1C1F", fontSize: "14px"};
+  const outline: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#222226", color: "#EDEDEF", fontSize: "14px", textDecoration: "none", display: "inline-flex", alignItems: "center"};
   return (
     <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}>
       <AdminHeader title="Dashboard" />
@@ -298,7 +298,7 @@ function AdminDashboard() {
           <div style={{display: "flex", flexDirection: "column", gap: "16px", minWidth: "0"}}>
             <PlayersCard serverId={site.id} />
             <h3 style={cardTitle}>{"Recent orders"}</h3>
-            <div style={{border: "1px solid #2A2A2F", borderRadius: "6px", background: "#121214", overflowX: "auto"}}><div style={{minWidth: "560px"}}>
+            <div style={{borderRadius: "6px", background: "#121214", overflowX: "auto"}}><div style={{minWidth: "560px"}}>
               <div className="keep-grid" style={head}><div>{"Player"}</div><div>{"Item"}</div><div>{"Price"}</div><div>{"Time"}</div></div>
               {d && d.orders.length === 0 && <div style={{...row, display: "flex", color: "#8E8E96"}}>{"No orders yet. "}<Link to="/owner/store" style={{marginLeft: "6px"}}>{"Add store items"}</Link></div>}
               {d?.orders.map((o) => (
