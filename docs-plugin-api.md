@@ -19,6 +19,19 @@ Every 30–60 seconds:
 
 `POST /api/plugin/heartbeat` with header `Authorization: Bearer pmk_…`
 ```json
-{ "playersOnline": 42, "version": "Paper 1.21.4" }
+{ "playersOnline": 42, "version": "Paper 1.21.4", "players": ["Steve", "Alex"] }
 ```
 A server shows as online while heartbeats arrive (within 2 minutes).
+The reply lists anyone in `players` who is banned on the Playmn network, so the plugin can kick them:
+```json
+{ "ok": true, "kick": [{ "name": "Alex", "reason": "Cheating", "until": 1798000000000, "message": "You are banned from the Playmn network until 2026-12-28. Reason: Cheating" }] }
+```
+
+## Ban check on join
+
+`POST /api/plugin/check` with the same `Authorization` header, from `AsyncPlayerPreLoginEvent`:
+```json
+{ "name": "Alex" }
+```
+Reply: `{ "banned": false }` or `{ "banned": true, "reason": "…", "until": 1798000000000 | null, "message": "…" }`.
+Playmn names are Minecraft names (case-insensitive). If Playmn can't be reached, let the player in.

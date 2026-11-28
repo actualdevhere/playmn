@@ -7,16 +7,25 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Locale;
 import java.util.logging.Level;
 
-/** Links this server to Playmn and reports players online. */
-public final class PlaymnLink extends JavaPlugin implements TabExecutor {
+/** Links this server to Playmn, reports players online and keeps network-banned players out. */
+public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listener {
+    /** Recent join checks: name -> (kick message or "" if allowed, time checked). Saves a request on quick rejoins. */
+    private final Map<String, Map.Entry<String, Long>> checked = new ConcurrentHashMap<>();
     private PlaymnApi api;
     private BukkitTask heartbeat;
     private volatile Instant lastReport;
@@ -34,6 +43,7 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor {
         if (apiKey().isBlank()) {
             getLogger().info("Not linked yet. Get a code at playmn.app (Servers → Connect), then run /playmn link <code>.");
         }
+        getServer().getPluginManager().registerEvents(this, this);
         startHeartbeat();
     }
 
@@ -58,11 +68,25 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor {
         JsonObject body = new JsonObject();
         body.addProperty("playersOnline", Bukkit.getOnlinePlayers().size());
         body.addProperty("version", serverVersion());
+        com.google.gson.JsonArray names = new com.google.gson.JsonArray();
+        for (Player p : Bukkit.getOnlinePlayers()) names.add(p.getName());
+        body.add("players", names);
         try {
             PlaymnApi.Result res = api.post("/plugin/heartbeat", body, key);
             if (res.ok()) {
                 lastReport = Instant.now();
                 lastError = null;
+                if (enforceBans() && res.body() != null && res.body().has("kick")) {
+                    for (var el : res.body().getAsJsonArray("kick")) {
+                        JsonObject k = el.getAsJsonObject();
+                        String name = k.get("name").getAsString(), msg = k.get("message").getAsString();
+                        checked.put(name.toLowerCase(Locale.ROOT), Map.entry(msg, System.currentTimeMillis()));
+                        Bukkit.getScheduler().runTask(this, () -> {
+                            Player p = Bukkit.getPlayerExact(name);
+                            if (p != null) p.kick(Component.text(msg, NamedTextColor.RED));
+                        });
+                    }
+                }
             } else {
                 if (!res.error().equals(lastError)) getLogger().warning("Playmn: " + res.error());
                 lastError = res.error();
@@ -71,6 +95,38 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor {
             String msg = "Couldn't reach Playmn (" + e.getClass().getSimpleName() + ").";
             if (!msg.equals(lastError)) getLogger().log(Level.WARNING, msg);
             lastError = msg;
+        }
+    }
+
+    private boolean enforceBans() {
+        return getConfig().getBoolean("enforce-network-bans", true);
+    }
+
+    /** Runs off the main thread, so a short HTTP call here doesn't lag the server. */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onPreLogin(AsyncPlayerPreLoginEvent event) {
+        String key = apiKey();
+        if (key.isBlank() || !enforceBans()) return;
+        String name = event.getName();
+        String id = name.toLowerCase(Locale.ROOT);
+        var hit = checked.get(id);
+        String kick = null;
+        if (hit != null && System.currentTimeMillis() - hit.getValue() < 60_000) {
+            kick = hit.getKey();
+        } else {
+            JsonObject body = new JsonObject();
+            body.addProperty("name", name);
+            try {
+                PlaymnApi.Result res = api.post("/plugin/check", body, key);
+                if (!res.ok() || res.body() == null) return; // Playmn trouble: let them in
+                kick = res.body().get("banned").getAsBoolean() ? res.body().get("message").getAsString() : "";
+                checked.put(id, Map.entry(kick, System.currentTimeMillis()));
+            } catch (Exception e) {
+                return; // can't reach Playmn: let them in
+            }
+        }
+        if (kick != null && !kick.isEmpty()) {
+            event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, Component.text(kick, NamedTextColor.RED));
         }
     }
 

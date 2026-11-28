@@ -12,3 +12,7 @@ api-key: ""
 
 # How often to report players online, in seconds (minimum 15).
 heartbeat-seconds: 30
+
+# Keep players banned on the Playmn network off this server (checked when they join, and every heartbeat).
+# If Playmn can't be reached, players are let in.
+enforce-network-bans: true

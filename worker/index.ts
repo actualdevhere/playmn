@@ -63,6 +63,22 @@ async function banMessage(env: Env, userId: string) {
   return `This account is banned from Playmn${until}${b.ban_reason ? `: ${b.ban_reason}` : ""}.`;
 }
 
+/** Network-banned accounts among these Minecraft names (Playmn names are Minecraft names; case-insensitive). */
+async function bannedAmong(env: Env, names: string[]) {
+  const out: { name: string; reason: string; until: number | null; message: string }[] = [];
+  for (let i = 0; i < names.length; i += 90) {
+    const chunk = names.slice(i, i + 90);
+    const { results } = await env.DB.prepare(`SELECT name, ban_reason, banned_until FROM users WHERE lower(name) IN (${chunk.map(() => "?").join(", ")})
+      AND banned_at IS NOT NULL AND (banned_until IS NULL OR banned_until > ?)`).bind(...chunk.map((n) => n.toLowerCase()), now()).all<{ name: string; ban_reason: string | null; banned_until: number | null }>();
+    for (const r of results) {
+      const until = r.banned_until ? ` until ${new Date(r.banned_until).toISOString().slice(0, 10)}` : "";
+      const name = chunk.find((n) => n.toLowerCase() === r.name.toLowerCase()) ?? r.name;
+      out.push({ name, reason: r.ban_reason ?? "", until: r.banned_until, message: `You are banned from the Playmn network${until}.${r.ban_reason ? ` Reason: ${r.ban_reason}` : ""}` });
+    }
+  }
+  return out;
+}
+
 async function startSession(env: Env, req: Request, user: User) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
@@ -432,11 +448,24 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
     const row = auth ? await env.DB.prepare("SELECT id FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string }>() : null;
     if (!row) return fail(401, "Unknown server key.");
-    const b = await body<{ playersOnline?: number; version?: string }>(req);
+    const b = await body<{ playersOnline?: number; version?: string; players?: string[] }>(req);
     const players = Math.max(0, Math.min(100_000, Math.floor(Number(b?.playersOnline) || 0)));
     await env.DB.prepare("UPDATE servers SET players_online = ?, last_seen_at = ?, version = COALESCE(?, version) WHERE id = ?")
       .bind(players, now(), b?.version?.slice(0, 40) ?? null, row.id).run();
-    return json({ ok: true });
+    // Anyone online right now who is network-banned gets kicked by the plugin.
+    const names = (Array.isArray(b?.players) ? b!.players : []).filter((n) => typeof n === "string" && /^\w{1,16}$/.test(n)).slice(0, 500);
+    return json({ ok: true, kick: names.length ? await bannedAmong(env, names) : [] });
+  }
+  // The plugin asks before letting a player join (AsyncPlayerPreLoginEvent).
+  if (path === "/plugin/check" && method === "POST") {
+    const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const row = auth ? await env.DB.prepare("SELECT id FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string }>() : null;
+    if (!row) return fail(401, "Unknown server key.");
+    const b = await body<{ name?: string }>(req);
+    const name = String(b?.name ?? "");
+    if (!/^\w{1,16}$/.test(name)) return fail(400, "Bad player name.");
+    const [hit] = await bannedAmong(env, [name]);
+    return json(hit ? { banned: true, reason: hit.reason, until: hit.until, message: hit.message } : { banned: false });
   }
 
   return fail(404, "Not found.");

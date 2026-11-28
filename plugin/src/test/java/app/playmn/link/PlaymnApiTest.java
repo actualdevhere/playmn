@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PlaymnApiTest {
     private final String base = System.getProperty("playmn.api", "");
     private final String code = System.getProperty("playmn.code", "");
+    private final String banned = System.getProperty("playmn.banned", "");
 
     @Test
     void linksThenReportsPlayers() throws Exception {
@@ -40,5 +41,25 @@ class PlaymnApiTest {
         beat.addProperty("version", "Paper 1.21.4");
         assertTrue(api.post("/plugin/heartbeat", beat, key).ok());
         assertEquals(401, api.post("/plugin/heartbeat", beat, "pmk_wrong").status());
+
+        // Network bans: the join check and the heartbeat's kick list (needs -Dplaymn.banned=<a banned Playmn name>).
+        if (!banned.isBlank()) {
+            JsonObject who = new JsonObject();
+            who.addProperty("name", banned.toUpperCase());
+            PlaymnApi.Result check = api.post("/plugin/check", who, key);
+            assertTrue(check.ok(), check.error());
+            assertTrue(check.body().get("banned").getAsBoolean());
+            assertTrue(check.body().get("message").getAsString().contains("banned"));
+            who.addProperty("name", "SomeoneFine");
+            assertFalse(api.post("/plugin/check", who, key).body().get("banned").getAsBoolean());
+
+            com.google.gson.JsonArray online = new com.google.gson.JsonArray();
+            online.add("SomeoneFine");
+            online.add(banned);
+            beat.add("players", online);
+            PlaymnApi.Result kicked = api.post("/plugin/heartbeat", beat, key);
+            assertEquals(1, kicked.body().getAsJsonArray("kick").size());
+            assertEquals(banned, kicked.body().getAsJsonArray("kick").get(0).getAsJsonObject().get("name").getAsString());
+        }
     }
 }
