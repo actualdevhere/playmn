@@ -11,7 +11,7 @@ export const EVENT = {
 export type PlaymnEvent = {
   id: string; serverId: string; server: string; name: string; mode: string; format: string; players: number; match: string; teamSize: string;
   signupsClose: number | null; startsAt: number; minTier: string; onNetwork: boolean; prizes: string[]; status: "Draft" | "Upcoming" | "Live" | "Ended";
-  registered?: number; mine?: boolean; slug?: string; logo?: string | null;
+  registered?: number; mine?: boolean; slug?: string; logo?: string | null; winner?: string | null; rounds?: number;
 };
 
 /** "Dec 8 · 20:00" */

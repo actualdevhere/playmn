@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { listServers, type OwnedServer } from "../data/owner";
 import { EVENT, type PlaymnEvent, eventWhen } from "../data/events";
+import { Bracket, type BracketMatch } from "../components/bracket";
 import { api } from "../lib/api";
 import { loginPath, useSession } from "../lib/session";
 
@@ -37,6 +38,7 @@ export default function PlaymnEventSetup() {
   const [events, setEvents] = useState<PlaymnEvent[]>([]);
   const [f, setF] = useState<Form>(blank());
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const [bracketOf, setBracketOf] = useState<PlaymnEvent | null>(null);
   const set = (p: Partial<Form>) => setF((o) => ({ ...o, ...p }));
 
   const load = useCallback(() => api<{ events: PlaymnEvent[] }>("/owner/events").then((r) => setEvents(r.events)).catch(() => {}), []);
@@ -86,6 +88,7 @@ export default function PlaymnEventSetup() {
         <button type="button" onClick={() => save(true)} style={primary}>{editingPublished ? "Save changes" : "Publish event"}</button>
       </div>
       {msg && <div role="status" style={{fontSize: "13px", color: msg.ok ? "#4ADE80" : "#FF8A5B"}}>{msg.text}</div>}
+      {bracketOf && <OwnerBracket ev={bracketOf} onClose={() => { setBracketOf(null); load(); }} />}
       <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 360px", gap: "16px", alignItems: "start"}}>
         <form onSubmit={(e) => { e.preventDefault(); save(true); }} style={{padding: "26px", borderRadius: "16px", background: "#121214", minWidth: "0"}}>
           <div style={{display: "flex", flexDirection: "column", gap: "20px"}}>
@@ -148,6 +151,7 @@ export default function PlaymnEventSetup() {
                   <div style={{fontSize: "12px", color: "#8E8E96"}}>{`${eventWhen(e.startsAt)} · ${e.registered ?? 0} / ${e.players}`}</div>
                 </button>
                 <span style={{fontSize: "12px", color: STATUS_COLOR[e.status] ?? "#8E8E96"}}>{e.status}</span>
+                {e.status !== "Draft" && <button type="button" onClick={() => setBracketOf(e)} style={{...btn, height: "28px", padding: "0 10px", fontSize: "12px"}}>{e.rounds ? "Bracket" : "Start bracket"}</button>}
                 {e.status === "Live" && <button type="button" onClick={() => end(e)} style={{...btn, height: "28px", padding: "0 10px", fontSize: "12px"}}>End</button>}
                 <button type="button" aria-label={`Delete ${e.name}`} title="Delete" onClick={() => remove(e)} style={{width: "28px", height: "28px", borderRadius: "8px", border: "0", background: "transparent", color: "#8E8E96", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center"}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
               </div>
@@ -156,5 +160,27 @@ export default function PlaymnEventSetup() {
         </div>
       </div>
     </main>
+  );
+}
+
+function OwnerBracket({ ev, onClose }: { ev: PlaymnEvent; onClose: () => void }) {
+  const [b, setB] = useState<{ rounds: number; matches: BracketMatch[]; winner: string | null } | null>(null);
+  const [err, setErr] = useState("");
+  const url = `/owner/events/${ev.id}/bracket`;
+  useEffect(() => { api<{ rounds: number; matches: BracketMatch[]; winner: string | null }>(url).then(setB).catch((e: Error) => setErr(e.message)); }, [url]);
+  const run = (p: Promise<{ rounds: number; matches: BracketMatch[]; winner: string | null }>) => { setErr(""); p.then(setB).catch((e: Error) => setErr(e.message)); };
+  return (
+    <div className="page-enter" style={{padding: "24px", borderRadius: "16px", background: "#121214", display: "flex", flexDirection: "column", gap: "16px"}}>
+      <div style={{display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap"}}>
+        <div style={{flex: "1", minWidth: "200px"}}><div style={{fontSize: "18px", fontWeight: "700"}}>{`${ev.name} · bracket`}</div><div style={{fontSize: "13px", color: "#8E8E96"}}>{b?.rounds ? (b.winner ? `Finished. ${b.winner} won.` : "Click the winner of each match. Players see it live on /events.") : `${ev.registered ?? 0} registered. Seeded by ${ev.mode} rating.`}</div></div>
+        {b && !b.rounds && <button type="button" onClick={() => run(api(url, { method: "POST" }))} style={{...btn, background: "#4F5BEA", color: "#FFF", fontWeight: "600"}}>{"Start bracket"}</button>}
+        {b && b.rounds > 0 && !b.winner && <button type="button" onClick={() => { if (confirm("Reset the bracket? All results are cleared.")) api(url, { method: "DELETE" }).then(() => setB({ rounds: 0, matches: [], winner: null })); }} style={{...btn, color: "#FF8A5B"}}>{"Reset"}</button>}
+        <button type="button" onClick={onClose} style={btn}>{"Close"}</button>
+      </div>
+      {err && <div role="alert" style={{fontSize: "13px", color: "#FF8A5B"}}>{err}</div>}
+      {b && b.rounds > 0 && <Bracket rounds={b.rounds} matches={b.matches} winner={b.winner} onPick={b.winner ? undefined : (m, w, score) => {
+        if (confirm(`${w} won${score ? ` ${score}` : ""}?`)) run(api(`${url}/${m.id}`, { body: { winner: w, score } }));
+      }} />}
+    </div>
   );
 }

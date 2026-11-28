@@ -342,10 +342,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
         (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id) AS registered,
         EXISTS(SELECT 1 FROM event_registrations r WHERE r.event_id = e.id AND r.user_id = ?) AS mine
       FROM events e JOIN servers s ON s.id = e.server_id
-      WHERE e.published = 1 AND e.on_network = 1 AND e.ended_at IS NULL AND s.connected_at IS NOT NULL AND s.hidden = 0 AND s.suspended_at IS NULL AND COALESCE(json_extract(s.network, '$.events'), 1) != 0 AND e.starts_at > ?
-      ORDER BY e.starts_at LIMIT 30`).bind(user?.id ?? "", now() - 6 * 3600e3).all<EventRow & { server: string; slug: string; logo: string | null; registered: number; mine: number }>();
+      WHERE e.published = 1 AND e.on_network = 1 AND (e.ended_at IS NULL OR (e.winner IS NOT NULL AND e.ended_at > ?)) AND s.connected_at IS NOT NULL AND s.hidden = 0 AND s.suspended_at IS NULL AND COALESCE(json_extract(s.network, '$.events'), 1) != 0 AND (e.starts_at > ? OR e.rounds > 0)
+      ORDER BY e.ended_at IS NOT NULL, e.starts_at LIMIT 30`).bind(user?.id ?? "", now() - 864e5, now() - 6 * 3600e3).all<EventRow & { server: string; slug: string; logo: string | null; registered: number; mine: number }>();
     return json({ events: results.map((r) => ({ ...eventOut(r), server: r.server, slug: r.slug, logo: r.logo, registered: r.registered, mine: !!r.mine })) });
   }
+  const br = path.match(/^\/events\/([\w-]+)\/bracket$/);
+  if (br && method === "GET") return json(await bracketOf(env, br[1]));
   const reg = path.match(/^\/events\/([\w-]+)\/register$/);
   if (reg && (method === "POST" || method === "DELETE")) {
     if (!user) return fail(401, "Sign in to register.");
@@ -1058,8 +1060,8 @@ async function ownerSeasons(req: Request, env: Env, user: User, path: string, me
 }
 
 // ---------- Events ----------
-type EventRow = { id: string; server_id: string; name: string; mode: string; format: string; players: number; match: string; team_size: string; signups_close: number | null; starts_at: number; min_tier: string; on_network: number; prizes: string; published: number; ended_at: number | null; created_at: number };
-const EVENT_COLS = "e.id, e.server_id, e.name, e.mode, e.format, e.players, e.match, e.team_size, e.signups_close, e.starts_at, e.min_tier, e.on_network, e.prizes, e.published, e.ended_at, e.created_at";
+type EventRow = { winner?: string | null; rounds?: number; id: string; server_id: string; name: string; mode: string; format: string; players: number; match: string; team_size: string; signups_close: number | null; starts_at: number; min_tier: string; on_network: number; prizes: string; published: number; ended_at: number | null; created_at: number };
+const EVENT_COLS = "e.winner, e.rounds, e.id, e.server_id, e.name, e.mode, e.format, e.players, e.match, e.team_size, e.signups_close, e.starts_at, e.min_tier, e.on_network, e.prizes, e.published, e.ended_at, e.created_at";
 const EVENT_OPTIONS = {
   mode: ["Sword", "Axe", "Crystal", "UHC", "Pot", "Mace"], format: ["Single elimination", "Double elimination", "Round robin"],
   players: [8, 16, 32, 64, 128], match: ["Best of 1", "Best of 3", "Best of 5"], team: ["1v1", "2v2", "3v3", "4v4"],
@@ -1074,7 +1076,7 @@ function eventOut(r: EventRow) {
   let prizes: string[] = [];
   try { prizes = JSON.parse(r.prizes); } catch { /* keep empty */ }
   return { id: r.id, serverId: r.server_id, name: r.name, mode: r.mode, format: r.format, players: r.players, match: r.match, teamSize: r.team_size,
-    signupsClose: r.signups_close, startsAt: r.starts_at, minTier: r.min_tier, onNetwork: !!r.on_network, prizes, status: eventStatus(r) };
+    signupsClose: r.signups_close, startsAt: r.starts_at, minTier: r.min_tier, onNetwork: !!r.on_network, prizes, status: eventStatus(r), winner: r.winner ?? null, rounds: r.rounds ?? 0 };
 }
 type EventInput = { serverId?: string; name?: string; mode?: string; format?: string; players?: number; match?: string; teamSize?: string; signupsClose?: number | null; startsAt?: number; minTier?: string; onNetwork?: boolean; prizes?: string[]; publish?: boolean };
 function eventFields(b: EventInput) {
@@ -1107,6 +1109,8 @@ async function ownerEvents(req: Request, env: Env, user: User, path: string, met
     if (b.publish) await postEventToDiscord(env, b.serverId!, f.name, f.starts_at, `${f.team_size} · ${f.match} · ${f.format}`, JSON.parse(f.prizes) as string[]);
     return json({ id: eid }, 201);
   }
+  const bk = path.match(/^\/owner\/events\/([\w-]+)\/bracket(?:\/([\w-]+))?$/);
+  if (bk) return ownerBracket(req, env, user, bk[1], bk[2], method);
   const one = path.match(/^\/owner\/events\/([\w-]+)(\/end)?$/);
   if (!one) return fail(404, "Not found.");
   const row = await env.DB.prepare(`SELECT ${EVENT_COLS} FROM events e JOIN servers s ON s.id = e.server_id WHERE e.id = ? AND s.owner_id = ?`).bind(one[1], user.id).first<EventRow>();
@@ -1188,18 +1192,19 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
   }
   if (path.startsWith("/admin/payments") || path.startsWith("/admin/settings") || path.startsWith("/admin/chat")) return adminMore(req, env, user, path, method);
   if (path === "/admin/ranked" && method === "GET") return adminRanked(env, url);
+  if (path.startsWith("/admin/safety")) return adminSafety(req, env, path, method);
   const rv = path.match(/^\/admin\/ranked\/([\w-]+)$/);
   if (rv && method === "POST") return adminRankedAction(env, rv[1], (await body<{ action?: string }>(req))?.action ?? "");
   if (path === "/admin/reports" && method === "GET") {
     const status = url.searchParams.get("status") === "resolved" ? "resolved" : "open";
-    const { results } = await env.DB.prepare(`SELECT r.kind, r.target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT r.reason) AS reasons, MIN(r.created_at) AS first, MAX(r.status) AS status, MAX(h.name) AS handler,
+    const { results } = await env.DB.prepare(`SELECT r.kind, r.target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT r.reason) AS reasons, MIN(r.created_at) AS first, MAX(r.status) AS status, MAX(h.name) AS handler, MAX(COALESCE(tr.trusted, 0)) AS trusted,
         COALESCE(p.text, rp.text) AS text, COALESCE(p.server, '') AS server, a.name AS author, a.banned_at AS author_banned
       FROM reports r LEFT JOIN posts p ON r.kind = 'post' AND p.id = r.target_id LEFT JOIN replies rp ON r.kind = 'reply' AND rp.id = r.target_id
-      LEFT JOIN users a ON a.id = COALESCE(p.user_id, rp.user_id) LEFT JOIN users h ON h.id = r.handled_by
-      WHERE r.kind != 'dm' AND ${status === "open" ? "r.status = 'open'" : "r.status != 'open'"} GROUP BY r.kind, r.target_id ORDER BY ${status === "open" ? "n DESC, first" : "MAX(r.handled_at) DESC"} LIMIT 100`)
-      .all<{ kind: string; target_id: string; n: number; reasons: string; first: number; status: string; handler: string | null; text: string | null; server: string; author: string | null; author_banned: number | null }>();
+      LEFT JOIN users a ON a.id = COALESCE(p.user_id, rp.user_id) LEFT JOIN users h ON h.id = r.handled_by LEFT JOIN users tr ON tr.id = r.reporter_id
+      WHERE r.kind != 'dm' AND ${status === "open" ? "r.status = 'open'" : "r.status != 'open'"} GROUP BY r.kind, r.target_id ORDER BY ${status === "open" ? "MAX(COALESCE(tr.trusted, 0)) DESC, n DESC, first" : "MAX(r.handled_at) DESC"} LIMIT 100`)
+      .all<{ trusted: number; kind: string; target_id: string; n: number; reasons: string; first: number; status: string; handler: string | null; text: string | null; server: string; author: string | null; author_banned: number | null }>();
     const counts = await env.DB.prepare("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open' AND kind != 'dm'").first<{ n: number }>();
-    return json({ open: counts?.n ?? 0, reports: results.map((r) => ({ kind: r.kind, id: r.target_id, count: r.n, reasons: (r.reasons ?? "").split(","), at: r.first, status: r.status, handler: r.handler,
+    return json({ open: counts?.n ?? 0, reports: results.map((r) => ({ trusted: !!r.trusted, kind: r.kind, id: r.target_id, count: r.n, reasons: (r.reasons ?? "").split(","), at: r.first, status: r.status, handler: r.handler,
       text: r.text, server: r.server, author: r.author, authorBanned: !!r.author_banned })) });
   }
   if (path === "/admin/reports/resolve" && method === "POST") {
@@ -1823,8 +1828,14 @@ function cleanChat(text: string, cfg: ChatSettings, channel: "server" | "global"
 const chatOut = (m: { id: number; channel: string; source: string; name: string; text: string; created_at: number; server?: string }) =>
   ({ id: m.id, channel: m.channel, source: m.source, name: m.name, text: m.text, at: m.created_at, server: m.server });
 
+async function withNetworkWords(env: Env, serverId: string, cfg: ChatSettings) {
+  const s = await env.DB.prepare("SELECT safety FROM servers WHERE id = ?").bind(serverId).first<{ safety: string }>();
+  if (!parse(s?.safety, SAFETY_DEFAULTS).filter) return cfg;
+  const net = (await getSetting<string[]>(env, "network_words")) ?? [];
+  return { ...cfg, words: [...new Set([...cfg.words, ...net])] };
+}
 async function pluginChat(req: Request, env: Env, row: { id: string; name: string; chat: string }) {
-  const cfg = chatSettings(row.chat);
+  const cfg = await withNetworkWords(env, row.id, chatSettings(row.chat));
   const b = await body<{ since?: number; messages?: { name?: string; text?: string; global?: boolean; staff?: boolean }[] }>(req);
   const incoming = (Array.isArray(b?.messages) ? b!.messages : []).slice(0, 50);
   const names = [...new Set(incoming.map((m) => String(m.name ?? "")).filter((n) => /^\w{1,16}$/.test(n)))];
@@ -1858,7 +1869,7 @@ async function pluginChat(req: Request, env: Env, row: { id: string; name: strin
 async function serverChat(req: Request, env: Env, user: User | null, slug: string, method: string, url: URL) {
   const srv = await env.DB.prepare("SELECT id, chat, owner_id, last_seen_at FROM servers WHERE slug = ? AND connected_at IS NOT NULL AND suspended_at IS NULL").bind(slug).first<{ id: string; chat: string; owner_id: string; last_seen_at: number | null }>();
   if (!srv) return fail(404, "Server not found.");
-  const cfg = chatSettings(srv.chat);
+  const cfg = await withNetworkWords(env, srv.id, chatSettings(srv.chat));
   if (!cfg.live) return json({ enabled: false, messages: [] });
   if (method === "GET") {
     const since = Math.max(0, Math.floor(Number(url.searchParams.get("since")) || 0));
@@ -2169,4 +2180,134 @@ async function riskyAmong(env: Env, serverId: string, names: string[]) {
   muted.forEach((m) => out.set(m.name.toLowerCase(), "muted on Playmn for chat abuse"));
   flagged.forEach((m) => out.set(m.name.toLowerCase(), out.has(m.name.toLowerCase()) ? `${out.get(m.name.toLowerCase())}, ranked matches held for review` : "ranked matches held for review (possible boosting)"));
   return [...out].map(([k, reason]) => ({ name: names.find((n) => n.toLowerCase() === k) ?? k, reason }));
+}
+
+// ---------- Event brackets (single elimination) ----------
+type EMatch = { id: string; round: number; slot: number; a: string | null; b: string | null; winner: string | null; score: string };
+async function bracketOf(env: Env, eventId: string) {
+  const ev = await env.DB.prepare("SELECT id, name, mode, rounds, winner, ended_at FROM events WHERE id = ?").bind(eventId).first<{ id: string; name: string; mode: string; rounds: number; winner: string | null; ended_at: number | null }>();
+  if (!ev || !ev.rounds) return { rounds: 0, matches: [] as EMatch[], winner: null };
+  const { results } = await env.DB.prepare("SELECT id, round, slot, a, b, winner, score FROM event_matches WHERE event_id = ? ORDER BY round, slot").bind(eventId).all<EMatch>();
+  return { rounds: ev.rounds, matches: results, winner: ev.winner };
+}
+/** Puts a match's winner into the next round (or finishes the event after the final). */
+async function advance(env: Env, eventId: string, rounds: number, m: EMatch, winner: string) {
+  if (m.round >= rounds) {
+    await env.DB.prepare("UPDATE events SET winner = ?, ended_at = ? WHERE id = ?").bind(winner, now(), eventId).run();
+    return;
+  }
+  const next = { round: m.round + 1, slot: Math.floor(m.slot / 2) };
+  const side = m.slot % 2 === 0 ? "a" : "b";
+  await env.DB.prepare(`UPDATE event_matches SET ${side} = ? WHERE event_id = ? AND round = ? AND slot = ?`).bind(winner, eventId, next.round, next.slot).run();
+}
+async function ownerBracket(req: Request, env: Env, user: User, eventId: string, matchId: string | undefined, method: string) {
+  const ev = await env.DB.prepare(`SELECT e.id, e.name, e.mode, e.players, e.rounds, e.winner, e.ended_at, e.server_id, e.prizes FROM events e JOIN servers s ON s.id = e.server_id WHERE e.id = ? AND s.owner_id = ?`)
+    .bind(eventId, user.id).first<{ id: string; name: string; mode: string; players: number; rounds: number; winner: string | null; ended_at: number | null; server_id: string; prizes: string }>();
+  if (!ev) return fail(404, "Event not found.");
+  if (!matchId && method === "GET") return json(await bracketOf(env, ev.id));
+  // Start: seed registered players by their rating in the event's mode (best first), pad with byes.
+  if (!matchId && method === "POST") {
+    if (ev.rounds) return fail(400, "The bracket already started.");
+    const { results: regs } = await env.DB.prepare(`SELECT u.name, COALESCE(r.rating, 0) AS rating FROM event_registrations er JOIN users u ON u.id = er.user_id
+      LEFT JOIN ranked_ratings r ON r.name_key = lower(u.name) AND r.mode = ? WHERE er.event_id = ? ORDER BY rating DESC, er.at`).bind(ev.mode, ev.id).all<{ name: string; rating: number }>();
+    if (regs.length < 2) return fail(400, "At least 2 registered players are needed.");
+    const size = 2 ** Math.ceil(Math.log2(regs.length)), rounds = Math.log2(size);
+    // Standard seeding order (1 vs last, 2 vs second last…, spread across the bracket).
+    let order = [1];
+    while (order.length < size) order = order.flatMap((x) => [x, order.length * 2 + 1 - x]);
+    const seeded = order.map((seed) => regs[seed - 1]?.name ?? null);
+    const stmts: D1PreparedStatement[] = [];
+    for (let r = 1; r <= rounds; r++) for (let slot = 0; slot < size / 2 ** r; slot++) {
+      const a = r === 1 ? seeded[slot * 2] : null, b = r === 1 ? seeded[slot * 2 + 1] : null;
+      stmts.push(env.DB.prepare("INSERT INTO event_matches (id, event_id, round, slot, a, b) VALUES (?, ?, ?, ?, ?, ?)").bind(id(), ev.id, r, slot, a, b));
+    }
+    stmts.push(env.DB.prepare("UPDATE events SET rounds = ? WHERE id = ?").bind(rounds, ev.id));
+    await env.DB.batch(stmts);
+    // Byes: a lone player goes straight through.
+    const { results: first } = await env.DB.prepare("SELECT id, round, slot, a, b, winner, score FROM event_matches WHERE event_id = ? AND round = 1").bind(ev.id).all<EMatch>();
+    for (const m of first) if ((m.a && !m.b) || (!m.a && m.b)) {
+      const w = (m.a ?? m.b)!;
+      await env.DB.prepare("UPDATE event_matches SET winner = ?, score = 'bye' WHERE id = ?").bind(w, m.id).run();
+      await advance(env, ev.id, rounds, m, w);
+    }
+    return json(await bracketOf(env, ev.id));
+  }
+  // Set a match winner.
+  if (matchId && method === "POST") {
+    const b = await body<{ winner?: string; score?: string }>(req);
+    const m = await env.DB.prepare("SELECT id, round, slot, a, b, winner, score FROM event_matches WHERE id = ? AND event_id = ?").bind(matchId, ev.id).first<EMatch>();
+    if (!m) return fail(404, "Match not found.");
+    if (m.winner) return fail(400, "This match already has a winner.");
+    if (!m.a || !m.b) return fail(400, "Both players aren't known yet.");
+    const w = b?.winner === m.a || b?.winner === m.b ? b.winner : null;
+    if (!w) return fail(400, "Pick one of the two players.");
+    await env.DB.prepare("UPDATE event_matches SET winner = ?, score = ? WHERE id = ?").bind(w, String(b?.score ?? "").replace(/[^0-9-]/g, "").slice(0, 7), m.id).run();
+    await advance(env, ev.id, ev.rounds, m, w);
+    if (m.round >= ev.rounds) {
+      const prizes = (() => { try { return JSON.parse(ev.prizes) as string[]; } catch { return []; } })();
+      const champ = await env.DB.prepare("SELECT id FROM users WHERE lower(name) = lower(?)").bind(w).first<{ id: string }>();
+      if (champ) await notify(env, champ.id, user.id, { category: "Achievements", title: `You won ${ev.name}! 🏆`, detail: prizes[0] ? `Prize: ${prizes[0]}` : "Congrats, champion.", link: "/events" });
+      await postToDiscord(env, ev.server_id, "events", { title: `🏆 ${w} won ${ev.name}!`, description: prizes[0] ? `Prize: ${prizes[0]}` : "GG to everyone who played." });
+    }
+    return json(await bracketOf(env, ev.id));
+  }
+  if (!matchId && method === "DELETE") {
+    if (ev.winner) return fail(400, "The event is finished.");
+    await env.DB.batch([env.DB.prepare("DELETE FROM event_matches WHERE event_id = ?").bind(ev.id), env.DB.prepare("UPDATE events SET rounds = 0 WHERE id = ?").bind(ev.id)]);
+    return json({ ok: true });
+  }
+  return fail(405, "Method not allowed.");
+}
+
+// ---------- Admin safety signals & trusted mods ----------
+async function adminSafety(req: Request, env: Env, path: string, method: string) {
+  if (path === "/admin/safety" && method === "GET") {
+    const [net, rejected, { results: servers }] = await Promise.all([
+      getSetting<string[]>(env, "network_words"), getSetting<string[]>(env, "rejected_words"),
+      env.DB.prepare("SELECT name, chat, safety FROM servers WHERE suspended_at IS NULL").all<{ name: string; chat: string; safety: string }>(),
+    ]);
+    const done = new Set([...(net ?? []), ...(rejected ?? [])]);
+    const tally = new Map<string, string[]>();
+    for (const sv of servers) {
+      if (!parse(sv.safety, SAFETY_DEFAULTS).words) continue;
+      for (const w of chatSettings(sv.chat).words) if (!done.has(w)) tally.set(w, [...(tally.get(w) ?? []), sv.name]);
+    }
+    const words = [...tally].map(([word, by]) => ({ word, servers: by.length, by: by.slice(0, 5), kind: new RegExp(LINK_RE.source, "i").test(word) ? "Link" : "Word" })).sort((a, b) => b.servers - a.servers).slice(0, 100);
+    const t = now();
+    const { results: flagged } = await env.DB.prepare(`SELECT u.id, u.name, u.banned_at, u.banned_until, u.ban_reason, u.muted_until,
+        (SELECT COUNT(*) FROM ranked_matches m WHERE m.status != 'rated' AND (lower(m.winner) = lower(u.name) OR lower(m.loser) = lower(u.name))) AS held,
+        (SELECT COUNT(*) FROM reports r LEFT JOIN posts p ON r.kind = 'post' AND p.id = r.target_id WHERE r.status = 'removed' AND p.user_id = u.id) AS removed
+      FROM users u WHERE (u.banned_at IS NOT NULL AND (u.banned_until IS NULL OR u.banned_until > ?)) OR u.muted_until > ?
+        OR EXISTS (SELECT 1 FROM ranked_matches m WHERE m.status != 'rated' AND (lower(m.winner) = lower(u.name) OR lower(m.loser) = lower(u.name)))
+      ORDER BY u.banned_at IS NOT NULL DESC, held DESC LIMIT 50`).bind(t, t).all<{ id: string; name: string; banned_at: number | null; banned_until: number | null; ban_reason: string | null; muted_until: number | null; held: number; removed: number }>();
+    const { results: mods } = await env.DB.prepare(`SELECT u.id, u.name, u.trusted, COUNT(*) AS reports, SUM(r.status = 'removed') AS upheld, SUM(r.status != 'open') AS resolved,
+        (SELECT s.name FROM servers s WHERE s.owner_id = u.id LIMIT 1) AS owns,
+        (SELECT s.name || ' · ' || t.role FROM team_members t JOIN servers s ON s.owner_id = t.owner_id WHERE t.user_id = u.id LIMIT 1) AS staff
+      FROM reports r JOIN users u ON u.id = r.reporter_id GROUP BY u.id ORDER BY u.trusted DESC, reports DESC LIMIT 50`).all<{ id: string; name: string; trusted: number; reports: number; upheld: number; resolved: number; owns: string | null; staff: string | null }>();
+    return json({
+      words, network: net ?? [],
+      players: flagged.map((f) => ({ id: f.id, name: f.name, signals: [
+        f.banned_at && (!f.banned_until || f.banned_until > t) ? `Banned${f.ban_reason ? `: ${f.ban_reason}` : ""}` : null,
+        f.muted_until && f.muted_until > t ? "Muted" : null, f.held ? `${f.held} ranked match${f.held > 1 ? "es" : ""} held` : null, f.removed ? `${f.removed} post${f.removed > 1 ? "s" : ""} removed` : null,
+      ].filter(Boolean) })),
+      mods: mods.map((m) => ({ id: m.id, name: m.name, trusted: !!m.trusted, reports: m.reports, upheld: m.resolved ? Math.round((m.upheld / m.resolved) * 100) : null,
+        role: m.owns ? `${m.owns} · Owner` : m.staff ?? "Player", candidate: !m.trusted && m.reports >= 25 && m.resolved > 0 && m.upheld / m.resolved >= 0.9 })),
+    });
+  }
+  if (path === "/admin/safety/words" && method === "POST") {
+    const b = await body<{ word?: string; action?: string }>(req);
+    const word = String(b?.word ?? "").trim().toLowerCase().slice(0, 60);
+    if (!word || !["add", "reject", "remove"].includes(b?.action ?? "")) return fail(400, "Bad request.");
+    const key = b!.action === "reject" ? "rejected_words" : "network_words";
+    const cur = (await getSetting<string[]>(env, key)) ?? [];
+    await putSetting(env, key, b!.action === "remove" ? cur.filter((w) => w !== word) : [...new Set([...cur, word])].slice(0, 2000));
+    return json({ ok: true });
+  }
+  const tm = path.match(/^\/admin\/safety\/trusted\/([\w-]+)$/);
+  if (tm && method === "PUT") {
+    const b = await body<{ trusted?: boolean }>(req);
+    await env.DB.prepare("UPDATE users SET trusted = ? WHERE id = ?").bind(b?.trusted ? 1 : 0, tm[1]).run();
+    return json({ ok: true });
+  }
+  return fail(404, "Not found.");
 }

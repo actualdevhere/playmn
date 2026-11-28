@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { type PlaymnEvent, eventWhen } from "../data/events";
+import { Bracket, type BracketMatch } from "../components/bracket";
 import { api } from "../lib/api";
 import { loginPath, useSession } from "../lib/session";
 import { useStored } from "../lib/store";
@@ -58,7 +59,7 @@ function RealEvents({ events, reload }: { events: PlaymnEvent[]; reload: () => v
       <section className="hero-row" style={{padding: "32px", borderRadius: "20px", background: "#121214", display: "flex", alignItems: "center", gap: "28px", flexWrap: "wrap"}}>
         <span style={{width: "72px", height: "72px", borderRadius: "18px", background: "#4F5BEA22", display: "flex", alignItems: "center", justifyContent: "center", flex: "none"}}><svg width="34" height="34" viewBox="0 0 24 24" fill="#4F5BEA" style={{color: "#4F5BEA", flex: "none"}} aria-hidden="true"><rect x="10.7" y="1" width="2.6" height="19" rx="1.3" transform="rotate(45 12 12)" /><rect x="10.7" y="1" width="2.6" height="19" rx="1.3" transform="rotate(-45 12 12)" /><rect x="2.5" y="15" width="7" height="3" rx="1.5" transform="rotate(45 6 16.5)" /><rect x="14.5" y="15" width="7" height="3" rx="1.5" transform="rotate(-45 18 16.5)" /></svg></span>
         <div style={{flex: "1", minWidth: "220px"}}>
-          <div style={{fontSize: "13px", color: "#4F5BEA", fontWeight: "600"}}>{hero.status === "Live" ? `Live now · ${hero.server}` : `${eventWhen(hero.startsAt)} · ${hero.server}`}</div>
+          <div style={{fontSize: "13px", color: "#4F5BEA", fontWeight: "600"}}>{hero.winner ? `Finished · ${hero.server}` : hero.status === "Live" ? `Live now · ${hero.server}` : `${eventWhen(hero.startsAt)} · ${hero.server}`}</div>
           <div style={{marginTop: "6px", fontSize: "34px", fontWeight: "800", letterSpacing: "-0.02em"}}>{hero.name}</div>
           <div style={{marginTop: "6px"}}><span style={{fontSize: "14px", color: "#8E8E96"}}>{details(hero)}</span></div>
         </div>
@@ -69,6 +70,7 @@ function RealEvents({ events, reload }: { events: PlaymnEvent[]; reload: () => v
         </div>
       </section>
       {err && <div role="alert" style={{marginTop: "-24px", fontSize: "13px", color: "#FF8A5B"}}>{err}</div>}
+      {(hero.rounds ?? 0) > 0 && <LiveBracket eventId={hero.id} />}
       {hero.prizes.length > 0 && (
         <section>
           <div style={{display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "18px"}}><h2 style={{margin: "0", fontSize: "26px", letterSpacing: "-0.02em"}}>{"Prizes"}</h2></div>
@@ -92,5 +94,20 @@ function RealEvents({ events, reload }: { events: PlaymnEvent[]; reload: () => v
         ))}</div>
       </section>
     </div>
+  );
+}
+
+function LiveBracket({ eventId }: { eventId: string }) {
+  const [b, setB] = useState<{ rounds: number; matches: BracketMatch[]; winner: string | null } | null>(null);
+  useEffect(() => {
+    const load = () => api<{ rounds: number; matches: BracketMatch[]; winner: string | null }>(`/events/${eventId}/bracket`).then(setB).catch(() => {});
+    load(); const t = setInterval(load, 15000); return () => clearInterval(t);
+  }, [eventId]);
+  if (!b || !b.rounds) return null;
+  return (
+    <section>
+      <div style={{display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: "18px"}}><h2 style={{margin: "0", fontSize: "26px", letterSpacing: "-0.02em"}}>{"Bracket"}</h2>{b.winner && <span style={{fontSize: "14px", color: "#F59E0B", fontWeight: "600"}}>{`🏆 ${b.winner}`}</span>}</div>
+      <div style={{padding: "20px 0 0", borderTop: "1px solid #19191C"}}><Bracket rounds={b.rounds} matches={b.matches} winner={b.winner} /></div>
+    </section>
   );
 }
