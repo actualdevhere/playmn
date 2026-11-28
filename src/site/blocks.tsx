@@ -22,6 +22,7 @@ export const BLOCKS: Record<string, Meta> = {
   hero: { label: "Hero", hint: "Big banner with your name and IP", defaults: (s) => ({ title: s.name, text: s.brand.tagline, background: s.banner, darken: 60, height: "L", copyIp: true, discord: !!s.brand.discord }),
     fields: [{ key: "title", label: "Title", kind: "text" }, { key: "text", label: "Text", kind: "text" }, { key: "background", label: "Background", kind: "image" }, { key: "darken", label: "Darken (%)", kind: "number" },
       { key: "height", label: "Height", kind: "choice", choices: ["S", "M", "L", "Full"] }, { key: "copyIp", label: "Copy IP button", kind: "toggle" }, { key: "discord", label: "Discord button", kind: "toggle" }] },
+  modes: { label: "Modes", hint: "Your game modes, from Admin → Modes", defaults: () => ({ title: "" }), fields: [{ key: "title", label: "Title (optional)", kind: "text" }] },
   stats: { label: "Stats", hint: "Players online, peak, version, staff", defaults: () => ({}), fields: [] },
   features: { label: "Features", hint: "Up to 6 short selling points", defaults: () => ({ title: "The server", items: [{ title: "No pay-to-win", text: "Ranks are cosmetic." }, { title: "Active staff", text: "Help when you need it." }, { title: "No lag", text: "Stable 20 TPS." }] }),
     fields: [{ key: "title", label: "Title", kind: "text" }, { key: "items", label: "Features", kind: "pairs", pair: ["title", "text"] }] },
@@ -43,7 +44,7 @@ export const BLOCKS: Record<string, Meta> = {
 /** Used until the owner publishes their own layout. */
 export function defaultLayout(site: Site): Block[] {
   const mk = (type: string): Block => ({ id: type, type, props: BLOCKS[type].defaults(site) });
-  return ["hero", "stats", "text", "store", "events", "leaderboards", "staff", "chat"].map(mk);
+  return [...(site.modes?.length ? ["hero", "modes"] : ["hero"]), "stats", "text", "store", "events", "leaderboards", "staff", "chat"].map(mk);
 }
 
 function CopyIp({ ip, site }: { ip: string; site: Site }) {
@@ -110,6 +111,26 @@ export function renderBlock(b: Block, site: Site): ReactNode {
       const boards = Object.entries(site.leaderboards);
       if (!boards.length) return null;
       return <section><div style={h2}>{str(p.title, "Leaderboards")}</div><div style={{display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: "12px"}}>{boards.map(([k, rows]) => <div key={k} style={box(site)}><Leaderboard board={k} rows={rows} /></div>)}</div></section>;
+    }
+    case "modes": {
+      // The design's mode cards (Main board): picture, live dot or "Coming soon", icon, name and a short line.
+      const modes = site.modes ?? [];
+      if (!modes.length) return null;
+      return (
+        <section style={{display: "flex", flexDirection: "column", gap: "12px"}}>
+          {str(p.title) && <div style={{...h2, marginBottom: "0"}}>{str(p.title)}</div>}
+          <div className="site-grid" style={{display: "grid", gridTemplateColumns: `repeat(${Math.min(3, modes.length)}, minmax(0, 1fr))`, gap: "16px"}}>
+            {modes.map((m) => (
+              <Link key={m.id} to={`/s/${site.slug}/join`} style={{borderRadius: rad(site, 10), background: "#121214", overflow: "hidden", textDecoration: "none", color: "#EDEDEF", display: "flex", flexDirection: "column"}}>
+                <div style={{position: "relative", height: "110px"}}><img alt="" aria-hidden="true" src={m.image} style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover", objectPosition: "center 65%"}} />
+                  <span style={{position: "absolute", top: "10px", right: "10px", height: "24px", padding: "0 8px", borderRadius: "4px", background: "rgba(10,10,11,.85)", fontSize: "12px", display: "flex", alignItems: "center", gap: "6px"}}>{m.live && <span style={{width: "7px", height: "7px", borderRadius: "50%", background: site.online ? "#4ADE80" : "#8E8E96"}} />}{m.live ? (site.online ? "Open" : "Offline") : "Coming soon"}</span></div>
+                <div style={{padding: "14px", display: "flex", alignItems: "center", gap: "12px", minWidth: "0"}}>
+                  <span style={{width: "36px", height: "36px", flex: "none", borderRadius: "8px", background: "#222226", display: "flex", alignItems: "center", justifyContent: "center"}}><img alt="" aria-hidden="true" height="22" src={m.icon} style={{width: "22px", height: "22px", flex: "none", imageRendering: "pixelated"}} width="22" /></span>
+                  <div style={{minWidth: "0"}}><div style={{fontWeight: "500"}}>{m.name}{m.version && <span style={{marginLeft: "6px", fontSize: "12px", color: "#8E8E96", fontWeight: "400"}}>{m.version}</span>}</div>{m.text && <div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{m.text}</div>}</div>
+                </div>
+              </Link>))}
+          </div>
+        </section>);
     }
     case "events":
       if (!site.events.length && !site.seasons.length) return null;

@@ -516,6 +516,18 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
         return json({ ok: true });
       }
     }
+    const smodes = path.match(/^\/owner\/servers\/([\w-]+)\/modes$/);
+    if (smodes) {
+      const srv = await env.DB.prepare("SELECT id, modes FROM servers WHERE id = ? AND owner_id = ?").bind(smodes[1], user.id).first<{ id: string; modes: string }>();
+      if (!srv) return fail(404, "Server not found.");
+      if (method === "PUT") {
+        const b = await body<{ modes?: unknown[] }>(req);
+        const modes = (Array.isArray(b?.modes) ? b!.modes : []).slice(0, 12).map(cleanMode).filter((m): m is Mode => !!m);
+        await env.DB.prepare("UPDATE servers SET modes = ? WHERE id = ?").bind(JSON.stringify(modes), srv.id).run();
+        return json({ modes });
+      }
+      return json({ modes: parseModes(srv.modes) });
+    }
     const dash = path.match(/^\/owner\/servers\/([\w-]+)\/dashboard$/);
     if (dash && method === "GET") {
       const srv = await env.DB.prepare("SELECT id, players_online, last_seen_at, connected_at, version, platform FROM servers WHERE id = ? AND owner_id = ?").bind(dash[1], user.id)
@@ -2448,9 +2460,25 @@ const bannerUrl = (slug: string, banner: string | null) => (!banner ? BANNER_PRE
 const BANNER_PRESETS = ["/blob/7a8e310191519f54957ac5f25b177bbd.jpg", "/blob/4c3ab044d482a0e3b14c803ef4918413.jpg"];
 const cleanUrl = (u: unknown, hosts?: RegExp) => { const v = String(u ?? "").trim().slice(0, 200); if (!v) return ""; try { const x = new URL(v.startsWith("http") ? v : `https://${v}`); return x.protocol === "https:" && (!hosts || hosts.test(x.hostname)) ? x.toString() : ""; } catch { return ""; } };
 
+type Mode = { id: string; name: string; text: string; version: string; join: string; icon: string; image: string; live: boolean; onSite: boolean };
+const MODE_IMG = /^\/blob\/[0-9a-f]{32}\.(png|jpg)$/;
+function cleanMode(x: unknown): Mode | null {
+  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const name = String(o.name ?? "").trim().slice(0, 40);
+  if (!name) return null;
+  return {
+    id: String(o.id ?? crypto.randomUUID()).replace(/[^\w-]/g, "").slice(0, 40) || crypto.randomUUID(), name,
+    text: String(o.text ?? "").slice(0, 120), version: String(o.version ?? "").slice(0, 20), join: String(o.join ?? "").slice(0, 80),
+    icon: MODE_IMG.test(String(o.icon)) ? String(o.icon) : "/blob/1bad8c8ff0952b934f4d1310c0375b89.png",
+    image: MODE_IMG.test(String(o.image)) ? String(o.image) : "/blob/4c3ab044d482a0e3b14c803ef4918413.jpg",
+    live: o.live !== false, onSite: o.onSite !== false,
+  };
+}
+const parseModes = (s: string | null) => { try { return (JSON.parse(s ?? "[]") as unknown[]).map(cleanMode).filter((m): m is Mode => !!m); } catch { return []; } };
+
 async function siteData(env: Env, slug: string) {
-  const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, s.brand, s.banner, s.layout, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL AND s.suspended_at IS NULL`)
-    .bind(slug).first<ServerRow & { brand: string; banner: string | null; layout: string | null; owner: string }>();
+  const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, s.brand, s.banner, s.layout, s.modes, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL AND s.suspended_at IS NULL`)
+    .bind(slug).first<ServerRow & { brand: string; banner: string | null; layout: string | null; modes: string; owner: string }>();
   if (!row) return fail(404, "Server not found.");
   const brand = parse(row.brand, BRAND_DEFAULTS);
   const [{ results: staff }, { results: items }, { results: events }, { results: seasons }, peak] = await Promise.all([
@@ -2461,7 +2489,7 @@ async function siteData(env: Env, slug: string) {
     env.DB.prepare("SELECT MAX(peak) AS n FROM server_history WHERE server_id = ? AND hour > ?").bind(row.id, now() - 7 * 864e5).first<{ n: number | null }>(),
   ]);
   return json({ site: {
-    ...publicServer(row), owner: row.owner, brand, banner: bannerUrl(row.slug, row.banner), layout: (() => { try { return row.layout ? JSON.parse(row.layout) : null; } catch { return null; } })(), peak7d: peak?.n ?? 0,
+    ...publicServer(row), owner: row.owner, brand, banner: bannerUrl(row.slug, row.banner), layout: (() => { try { return row.layout ? JSON.parse(row.layout) : null; } catch { return null; } })(), modes: parseModes(row.modes).filter((m) => m.onSite), peak7d: peak?.n ?? 0,
     staff: [{ name: row.owner, role: "Owner" }, ...staff.map((m) => ({ name: m.name, role: m.role }))],
     items: items.map((i) => itemOut(i)), events: events.map(eventOut), seasons: seasons.map(seasonOut),
     leaderboards: await leaderboards(env, row.id, row.boards, 5),

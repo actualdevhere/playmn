@@ -8,12 +8,13 @@ import { SERVER_PAGES, rememberAdminSlug, serverPage } from "./server-pages";
 import { api } from "../lib/api";
 import StorePage from "../screens/StorePage";
 import { BrandingEditor } from "../screens/OwnerBranding";
-import { Blocks, defaultLayout, type Block } from "./blocks";
+import { Blocks, defaultLayout, renderBlock, type Block } from "./blocks";
 import SiteEditor from "./SiteEditor";
 import { loginPath, useSession } from "../lib/session";
 
 export type Site = {
   id: string; layout?: { blocks: Block[] } | null;
+  modes?: { id: string; name: string; text: string; version: string; join: string; icon: string; image: string; live: boolean; onSite: boolean }[];
   name: string; slug: string; logo: string | null; accent: string; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number; description: string;
   verified: boolean; safe: boolean; owner: string; banner: string; peak7d: number; tags: string[];
   brand: { tagline: string; discord: string; website: string; bedrockPort: number | null; footer: string; rounded: boolean; rules: { title: string; text: string }[]; punishments: { when: string; what: string }[] };
@@ -244,6 +245,7 @@ function AdminLayout() {
         {item(`/s/${slug}/admin`, "Dashboard", "Dashboard", undefined, true)}
         {item(`/s/${slug}/admin/reports`, "Reports", "Reports", badge(reports))}
         {item(`/s/${slug}/admin/stats`, "Players & stats", "Players")}
+        {item(`/s/${slug}/admin/modes`, "Modes", "Modes")}
         {item(`/s/${slug}/admin/store`, "Store", "Store", badge(pending))}
         {item(`/s/${slug}/admin/events`, "Events", "Modes")}
         {item(`/s/${slug}/admin/seasons`, "Seasons", "Forum")}
@@ -450,6 +452,89 @@ function AdminReports() {
   );
 }
 
+type Mode = NonNullable<Site["modes"]>[number];
+const MODE_ICONS = ["1bad8c8ff0952b934f4d1310c0375b89", "b884de1daa24b6f9aeb4d49e06934ade", "9cf87b28d54fc20f79c652c1c0efcc56", "1ba15a6f97e3241782d7c38f68f23655", "87e10a0c44e0314b73bd89823911425a", "8b3c323b014d8b39af1e561a07f6c100", "94eb472d0cf7bb466f97ae3cdb8e8367", "40a36f52dd2204fdcb47ba2579e71fdd", "6f3871242fbb5f4377a05476a767c4b9", "edc1e008090c2b387c13de704a629da6"].map((h) => `/blob/${h}.png`);
+const MODE_PICS = ["/blob/4c3ab044d482a0e3b14c803ef4918413.jpg", "/blob/7a8e310191519f54957ac5f25b177bbd.jpg"];
+
+/** The design's Modes board: the game modes a server runs, shown as cards on its site. */
+function AdminModes() {
+  const site = useSite();
+  const [saved, setSaved] = useState<Mode[] | null>(null);
+  const [modes, setModes] = useState<Mode[]>([]);
+  const [edit, setEdit] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  useEffect(() => { api<{ modes: Mode[] }>(`/owner/servers/${site.id}/modes`).then((r) => { setSaved(r.modes); setModes(r.modes); }).catch(() => setSaved([])); }, [site.id]);
+  const dirty = saved !== null && JSON.stringify(saved) !== JSON.stringify(modes);
+  const put = (id: string, p: Partial<Mode>) => setModes((ms) => ms.map((m) => (m.id === id ? { ...m, ...p } : m)));
+  const add = () => { const m: Mode = { id: Math.random().toString(36).slice(2, 10), name: modes.length ? "New mode" : "Survival", text: "", version: site.version?.match(/\d+\.\d+/)?.[0] ? `${site.version.match(/\d+\.\d+/)![0]}+` : "", join: "", icon: MODE_ICONS[modes.length % MODE_ICONS.length], image: MODE_PICS[modes.length % 2], live: true, onSite: true }; setModes([...modes, m]); setEdit(m.id); };
+  const save = () => { setMsg(null); api<{ modes: Mode[] }>(`/owner/servers/${site.id}/modes`, { method: "PUT", body: { modes } }).then((r) => { setSaved(r.modes); setModes(r.modes); setMsg({ text: "Saved. Your site shows the modes switched on.", ok: true }); }).catch((e: Error) => setMsg({ text: e.message, ok: false })); };
+  const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= modes.length) return; const n = [...modes]; [n[i], n[j]] = [n[j], n[i]]; setModes(n); };
+  const cols = "2fr 1.6fr .8fr .9fr .9fr";
+  const head: CSSProperties = {display: "grid", gridTemplateColumns: cols, gap: "16px", padding: "0 20px", height: "44px", alignItems: "center", fontSize: "12px", fontWeight: "600", letterSpacing: ".06em", textTransform: "uppercase", color: "#8E8E96"};
+  const row: CSSProperties = {display: "grid", gridTemplateColumns: cols, gap: "16px", alignItems: "center", padding: "0 20px", minHeight: "64px", borderTop: "1px solid #1C1C1F", fontSize: "14px"};
+  const sw = (on: boolean, name: string, f: (v: boolean) => void) => <button type="button" role="switch" aria-checked={on} aria-label={name} onClick={() => f(!on)} style={{display: "inline-block", width: "40px", height: "22px", borderRadius: "11px", background: on ? "#4F5BEA" : "#222226", position: "relative", flex: "none", border: "0", padding: "0", cursor: "pointer"}}><span style={{position: "absolute", top: "3px", ...(on ? {right: "3px"} : {left: "3px"}), width: "16px", height: "16px", borderRadius: "50%", background: "#FFFFFF"}} /></button>;
+  const inp: CSSProperties = {height: "40px", padding: "0 12px", borderRadius: "8px", background: "#0A0A0B", border: "1px solid #1F1F23", color: "#EDEDEF", fontSize: "14px", fontFamily: "inherit", outline: "0", width: "100%", boxSizing: "border-box"};
+  const lab: CSSProperties = {display: "flex", flexDirection: "column", gap: "8px", fontSize: "13px", color: "#8E8E96", minWidth: "0"};
+  const gBtn: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#222226", color: "#EDEDEF", fontSize: "14px", cursor: "pointer"};
+  const cur = modes.find((m) => m.id === edit);
+  const live = modes.filter((m) => m.live).length;
+  const stat = (k: string, v: string, x: string) => <div style={{padding: "2px 0 2px 16px", boxShadow: "inset 1px 0 0 #1C1C1F"}}><div style={{fontSize: "12px", color: "#8E8E96"}}>{k}</div><div style={{marginTop: "4px", fontSize: "20px", fontWeight: "600"}}>{v}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{x}</div></div>;
+  return (
+    <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}>
+      <AdminHeader title="Modes" />
+      <div className="site-pad" style={{padding: "8px 28px 28px", display: "flex", flexDirection: "column", gap: "20px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}>
+        <div className="stat-grid" style={{display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px"}}>
+          {stat("Modes", String(modes.length), `${live} live · ${modes.length - live} draft`)}
+          {stat("Players now", site.online ? String(site.playersOnline) : "—", site.online ? "all modes" : "server offline")}
+          {stat("On website", String(modes.filter((m) => m.onSite).length), "shown as cards")}
+          {stat("Server", site.online ? "Online" : "Offline", ipOf(site))}
+        </div>
+        <div style={{display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap"}}>
+          <span role="status" style={{flex: "1", minWidth: "200px", fontSize: "13px", color: msg ? (msg.ok ? "#4ADE80" : "#FF8A5B") : "#8E8E96"}}>{msg?.text ?? (dirty ? "Unsaved changes" : "Modes show on your home page as cards. Add the Modes block in the Site editor to place them.")}</span>
+          {dirty && <button type="button" onClick={() => { setModes(saved ?? []); setEdit(null); }} style={gBtn}>{"Discard"}</button>}
+          <button type="button" onClick={add} disabled={modes.length >= 12} style={gBtn}>{"+ Add mode"}</button>
+          <button type="button" onClick={save} disabled={!dirty} style={{...gBtn, background: "#4F5BEA", color: "#FFF", fontWeight: "600", opacity: dirty ? 1 : 0.5}}>{"Save"}</button>
+        </div>
+        <div style={{borderRadius: "6px", background: "#121214", overflowX: "auto"}}><div style={{minWidth: "640px"}}>
+          <div className="keep-grid" style={head}><div>{"Mode"}</div><div>{"How to join"}</div><div>{"Status"}</div><div>{"On website"}</div><div /></div>
+          {saved && modes.length === 0 && <div style={{...row, display: "flex", color: "#8E8E96"}}>{"No modes yet. "}<button type="button" onClick={add} style={{marginLeft: "6px", border: "0", background: "transparent", color: "#60A5FA", cursor: "pointer", font: "inherit", padding: "0"}}>{"Add your first mode"}</button></div>}
+          {modes.map((m, i) => (
+            <div key={m.id} className="keep-grid" style={{...row, background: edit === m.id ? "#19191C" : "transparent"}}>
+              <div style={{minWidth: "0", display: "flex", alignItems: "center", gap: "12px"}}><span style={{width: "40px", height: "40px", flex: "none", borderRadius: "8px", background: "#222226", display: "flex", alignItems: "center", justifyContent: "center"}}><img alt="" aria-hidden="true" height="24" src={m.icon} style={{width: "24px", height: "24px", imageRendering: "pixelated"}} width="24" /></span>
+                <div style={{minWidth: "0"}}><div style={{fontWeight: "500", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{m.name}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{m.version || "any version"}</div></div></div>
+              <div style={{minWidth: "0"}}><span style={{fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: "13px", color: "#8E8E96", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", display: "block"}}>{m.join || ipOf(site)}</span></div>
+              <div><span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px"}}><span style={{width: "7px", height: "7px", borderRadius: "50%", background: m.live ? "#4ADE80" : "#FBBF24"}} />{m.live ? "Live" : "Draft"}</span></div>
+              <div>{sw(m.onSite, `Show ${m.name} on website`, (v) => put(m.id, { onSite: v }))}</div>
+              <div style={{display: "flex", gap: "4px", justifyContent: "flex-end"}}>
+                <button type="button" aria-label={`Move ${m.name} up`} disabled={i === 0} onClick={() => move(i, -1)} style={{...gBtn, width: "30px", height: "30px", padding: "0", background: "transparent", color: "#8E8E96", opacity: i ? 1 : 0.3}}>{"↑"}</button>
+                <button type="button" onClick={() => setEdit(edit === m.id ? null : m.id)} style={{border: "0", background: "transparent", color: "#60A5FA", cursor: "pointer", fontSize: "13px", padding: "0 6px"}}>{edit === m.id ? "Close" : "Edit"}</button>
+              </div>
+            </div>))}
+        </div></div>
+        {cur && <section style={{...card, gap: "16px"}}>
+          <div style={{display: "flex", alignItems: "center", gap: "10px"}}><h3 style={cardTitle}>{`Edit · ${cur.name}`}</h3>
+            <button type="button" onClick={() => { setModes(modes.filter((m) => m.id !== cur.id)); setEdit(null); }} style={{...gBtn, marginLeft: "auto", background: "transparent", color: "#FF8A5B"}}>{"Remove mode"}</button></div>
+          <div className="site-grid" style={{display: "grid", gridTemplateColumns: "minmax(0,1fr) 280px", gap: "20px", alignItems: "start"}}>
+            <div style={{display: "flex", flexDirection: "column", gap: "14px", minWidth: "0"}}>
+              <div className="site-grid" style={{display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "14px"}}>
+                <label style={lab}>{"Name"}<input className="design-input" value={cur.name} maxLength={40} onChange={(e) => put(cur.id, { name: e.target.value })} style={inp} /></label>
+                <label style={lab}>{"Version"}<input className="design-input" value={cur.version} maxLength={20} placeholder="1.21+" onChange={(e) => put(cur.id, { version: e.target.value })} style={inp} /></label>
+              </div>
+              <label style={lab}>{"Short line"}<input className="design-input" value={cur.text} maxLength={120} placeholder="Build a faction, raid others" onChange={(e) => put(cur.id, { text: e.target.value })} style={inp} /></label>
+              <label style={lab}>{"How to join"}<input className="design-input" value={cur.join} maxLength={80} placeholder={`${ipOf(site)} or /server ${cur.name.toLowerCase()}`} onChange={(e) => put(cur.id, { join: e.target.value })} style={{...inp, fontFamily: "'JetBrains Mono', ui-monospace, monospace"}} /></label>
+              <div style={lab}>{"Icon"}<div style={{display: "flex", gap: "8px", flexWrap: "wrap"}}>{MODE_ICONS.map((ic) => <button key={ic} type="button" aria-label="Use this icon" aria-pressed={cur.icon === ic} onClick={() => put(cur.id, { icon: ic })} style={{width: "40px", height: "40px", borderRadius: "8px", background: "#222226", border: "0", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: cur.icon === ic ? "0 0 0 2px #4F5BEA" : "none"}}><img alt="" src={ic} width="24" height="24" style={{imageRendering: "pixelated"}} /></button>)}</div></div>
+              <div style={lab}>{"Picture"}<div style={{display: "flex", gap: "8px"}}>{MODE_PICS.map((pc) => <button key={pc} type="button" aria-label="Use this picture" aria-pressed={cur.image === pc} onClick={() => put(cur.id, { image: pc })} style={{width: "96px", height: "56px", borderRadius: "8px", border: "0", padding: "0", overflow: "hidden", cursor: "pointer", boxShadow: cur.image === pc ? "0 0 0 2px #4F5BEA" : "none"}}><img alt="" src={pc} style={{width: "100%", height: "100%", objectFit: "cover"}} /></button>)}</div></div>
+              <div style={{display: "flex", alignItems: "center", gap: "12px"}}><div style={{flex: "1"}}><div style={{fontWeight: "500"}}>{"Live"}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{"Off = shows as “Coming soon”"}</div></div>{sw(cur.live, "Live", (v) => put(cur.id, { live: v }))}</div>
+            </div>
+            <div style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"On your site"}</span>
+              <div style={{pointerEvents: "none"}}>{renderBlock({ id: "preview", type: "modes", props: {} }, { ...site, modes: [cur] })}</div></div>
+          </div>
+        </section>}
+      </div>
+    </main>
+  );
+}
+
 /** An owner page shown inside the admin panel, scoped to this server. */
 function OwnerPage({ children }: { children: ReactNode }) {
   return <div className="site-pad" style={{flex: "1", minWidth: "0", display: "flex", padding: "12px 20px 28px", boxSizing: "border-box"}}><Suspense fallback={<div aria-busy="true" />}>{children}</Suspense></div>;
@@ -468,6 +553,7 @@ export default function ServerSite() {
         <Route index element={<AdminDashboard />} />
         <Route path="branding" element={<AdminBranding />} />
         <Route path="reports" element={<AdminReports />} />
+        <Route path="modes" element={<AdminModes />} />
         {SERVER_PAGES.map((pg) => { const Page = serverPage(pg); return Page ? <Route key={pg} path={pg} element={<OwnerPage><Page /></OwnerPage>} /> : null; })}
         <Route path="*" element={<AdminDashboard />} />
       </Route>

@@ -9,7 +9,7 @@ import { BLOCK_THUMBS, EDITOR_ICONS } from "./editor-design";
 import type { Site } from "./ServerSite";
 
 /** Which design thumbnail stands for which block. */
-const THUMB: Record<string, string> = { hero: "Hero", events: "Modes", stats: "Stats", features: "Features", news: "News", store: "Ranks", chat: "Gallery", faq: "FAQ", discord: "Discord", staff: "Staff", text: "Text", leaderboards: "Columns" };
+const THUMB: Record<string, string> = { hero: "Hero", modes: "Modes", events: "Gallery", stats: "Stats", features: "Features", news: "News", store: "Ranks", chat: "Discord", faq: "FAQ", discord: "Discord", staff: "Staff", text: "Text", leaderboards: "Columns" };
 const BLUE = "#4F5BEA";
 const iconBtn: CSSProperties = {width: "36px", height: "36px", borderRadius: "8px", border: "0", background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: "0"};
 const toolBtn: CSSProperties = {width: "30px", height: "30px", borderRadius: "7px", border: "0", background: "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: "0"};
