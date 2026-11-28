@@ -1,14 +1,17 @@
 // A real server's own website at /s/<slug>, in the design's Cubiq template, branded by the owner (Owner → Branding).
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Link, NavLink, Route, Routes, useOutletContext, useParams, Outlet } from "react-router-dom";
+import { Link, NavLink, Navigate, Route, Routes, useOutletContext, useParams, Outlet } from "react-router-dom";
 import { Leaderboard } from "../components/leaderboards";
 import { LiveChat } from "../components/live-chat";
 import { eventWhen } from "../data/events";
 import { seasonDates } from "../data/seasons";
 import { api } from "../lib/api";
 import StorePage from "../screens/StorePage";
+import { BrandingEditor } from "../screens/OwnerBranding";
+import { loginPath, useSession } from "../lib/session";
 
 export type Site = {
+  id: string;
   name: string; slug: string; logo: string | null; accent: string; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number; description: string;
   verified: boolean; safe: boolean; owner: string; banner: string; peak7d: number; tags: string[];
   brand: { tagline: string; discord: string; website: string; bedrockPort: number | null; footer: string; rounded: boolean; rules: { title: string; text: string }[]; punishments: { when: string; what: string }[] };
@@ -36,6 +39,7 @@ function CopyIp({ ip, accent, style }: { ip: string; accent: string; style?: CSS
 
 function Layout() {
   const { slug = "" } = useParams();
+  const { user } = useSession();
   const [site, setSite] = useState<Site | null>(null);
   const [missing, setMissing] = useState(false);
   useEffect(() => { api<{ site: Site }>(`/site/${slug}`).then((x) => { setSite(x.site); document.title = x.site.name; }).catch(() => setMissing(true)); }, [slug]);
@@ -61,6 +65,7 @@ function Layout() {
           <span style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: site.online ? "#4ADE80" : "#8E8E96"}}><span style={{width: "7px", height: "7px", borderRadius: "50%", background: site.online ? "#4ADE80" : "#8E8E96"}} />{site.online ? `${site.playersOnline} online` : "Offline"}</span>
           {site.brand.discord && <a href={site.brand.discord} target="_blank" rel="noopener noreferrer" style={{fontSize: "12px", color: "#8E8E96"}}>{"Discord ↗"}</a>}
         </div>
+        {user && user.name.toLowerCase() === site.owner.toLowerCase() && <Link to={`/s/${slug}/admin`} style={{marginTop: "10px", height: "34px", padding: "0 12px", borderRadius: "8px", background: "#19191C", display: "flex", alignItems: "center", fontSize: "13px", color: "#EDEDEF", textDecoration: "none"}}>{"Admin panel"}</Link>}
         <Link to={`/server/${slug}`} style={{marginTop: "10px", padding: "0 8px", fontSize: "11px", color: "#55555C", textDecoration: "none"}}>{"on Playmn"}</Link>
       </nav>
       <div className="site page-enter" style={{flex: "1", minWidth: "0", padding: "12px clamp(12px, 3vw, 24px) 40px"}}>
@@ -177,9 +182,75 @@ function Store() {
   return <StorePage />;
 }
 
+/** The server's own admin panel (/s/<slug>/admin), owner only. Same look as the design's Cubiq admin. */
+function AdminLayout() {
+  const { slug = "" } = useParams();
+  const { user, loaded } = useSession();
+  const [site, setSite] = useState<Site | null>(null);
+  const [missing, setMissing] = useState(false);
+  useEffect(() => { api<{ site: Site }>(`/site/${slug}`).then((x) => setSite(x.site)).catch(() => setMissing(true)); }, [slug]);
+  if (loaded && !user) return <Navigate to={loginPath(`/s/${slug}/admin`)} replace />;
+  if (missing) return <Navigate to="/owner" replace />;
+  if (!site || !loaded) return <div style={{minHeight: "100vh", background: "#0A0A0B"}} aria-busy="true" />;
+  if (user!.name.toLowerCase() !== site.owner.toLowerCase()) {
+    return <div style={{minHeight: "100vh", background: "#0A0A0B", color: "#8E8E96", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: "12px", fontFamily: "Inter, system-ui, sans-serif"}}><div style={{fontSize: "22px", color: "#EDEDEF", fontWeight: "700"}}>{`Only ${site.owner} can manage ${site.name}`}</div><Link to={`/s/${slug}`} style={{color: "#4F5BEA"}}>Back to site</Link></div>;
+  }
+  const item = (to: string, label: string, end = false) => {
+    const style = (active: boolean): CSSProperties => ({height: "38px", padding: "0 12px", borderRadius: "8px", display: "flex", alignItems: "center", gap: "12px", textDecoration: "none", fontSize: "14px", fontWeight: active ? "600" : "500", color: active ? "#EDEDEF" : "#8E8E96", background: active ? "#19191C" : "transparent"});
+    // Pages the owner dashboard already has open there (one place to manage them).
+    return to.startsWith("/owner") ? <Link key={to} to={to} style={style(false)}>{label}<span style={{marginLeft: "auto", fontSize: "11px", color: "#55555C"}}>{"↗"}</span></Link>
+      : <NavLink key={to} end={end} to={to} style={({ isActive }) => style(isActive)}>{label}</NavLink>;
+  };
+  return (
+    <div className="side-frame" style={{width: "100%", boxSizing: "border-box", minHeight: "100vh", display: "flex", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF"}}>
+      <style>{"body{margin:0;background:#0A0A0B} button{font-family:inherit}"}</style>
+      <nav className="side-menu" aria-label="Admin" style={{width: "232px", flex: "none", boxSizing: "border-box", margin: "12px 0 12px 12px", padding: "18px 12px", borderRadius: "14px", background: "#121214", boxShadow: "0 8px 24px rgba(0,0,0,.35)", display: "flex", flexDirection: "column", gap: "2px", position: "sticky", top: "12px", height: "calc(100vh - 24px)"}}>
+        <Link to={`/s/${slug}/admin`} style={{display: "flex", alignItems: "center", gap: "10px", padding: "0 8px 18px", textDecoration: "none", color: "#EDEDEF"}}>
+          {site.logo ? <img alt="" height="28" src={site.logo} style={{width: "28px", height: "28px", objectFit: "contain"}} width="28" /> : <span style={{width: "28px", height: "28px", borderRadius: "7px", background: site.accent, fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{site.name[0].toUpperCase()}</span>}
+          <span><div style={{fontSize: "16px", fontWeight: "700"}}>{site.name}</div><div style={{fontSize: "10px", color: "#8E8E96", letterSpacing: ".08em"}}>{"ADMIN PANEL"}</div></span>
+        </Link>
+        {item(`/s/${slug}/admin`, "Dashboard", true)}
+        {item("/owner/store", "Store")}{item("/owner/billing", "Payments")}{item("/owner/team", "Staff")}
+        {item(`/s/${slug}/admin/branding`, "Branding")}
+        {item("/owner/network", "Settings")}
+        <Link to={`/s/${slug}`} style={{marginTop: "auto", height: "38px", padding: "0 12px", borderRadius: "8px", display: "flex", alignItems: "center", fontSize: "14px", color: "#8E8E96", textDecoration: "none"}}>{"← Back to site"}</Link>
+      </nav>
+      <div className="page-enter" style={{flex: "1", minWidth: "0", padding: "12px clamp(12px, 3vw, 24px) 40px", display: "flex"}}><Outlet context={site} /></div>
+    </div>
+  );
+}
+
+function AdminDashboard() {
+  const site = useSite();
+  const card: CSSProperties = {padding: "20px", borderRadius: "16px", background: "#121214", display: "flex", flexDirection: "column", gap: "6px", color: "#EDEDEF", textDecoration: "none"};
+  return (
+    <main style={{flex: "1", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
+      <div style={{fontSize: "26px", fontWeight: "700", letterSpacing: "-0.02em"}}>{"Dashboard"}</div>
+      <div className="server-stats" style={{display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "14px"}}>
+        {([["Players online", site.online ? String(site.playersOnline) : "Offline"], ["Peak this week", String(site.peak7d)], ["Items on sale", String(site.items.length)], ["Staff", String(site.staff.length)]] as const).map(([k, v]) => (
+          <div key={k} style={{padding: "20px 0 0", borderTop: "1px solid #19191C"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{k}</span><div style={{marginTop: "10px", fontSize: "28px", fontWeight: "700"}}>{v}</div></div>))}
+      </div>
+      <div className="card-grid" style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "14px"}}>
+        {([[`/s/${site.slug}/admin/branding`, "Branding", "Logo, colours, banner, links and rules for this site"], ["/owner/store", "Store", "Items, orders and sales"], ["/owner/team", "Staff", "Who helps run the server"], ["/owner/events", "Events", "Cups and brackets"], ["/owner/stats", "Stats", "Players online, leaderboards, achievements"], [`/s/${site.slug}`, "View site", "See it as players do"]] as const).map(([to, t, x]) => (
+          <Link key={t} to={to} style={card}><span style={{fontSize: "16px", fontWeight: "600"}}>{t}</span><span style={{fontSize: "13px", color: "#8E8E96"}}>{x}</span></Link>))}
+      </div>
+    </main>
+  );
+}
+
+function AdminBranding() {
+  const site = useSite();
+  return <div style={{flex: "1", minWidth: "0"}}><BrandingEditor serverId={site.id} serverName={site.name} /></div>;
+}
+
 export default function ServerSite() {
   return (
     <Routes>
+      <Route path="admin" element={<AdminLayout />}>
+        <Route index element={<AdminDashboard />} />
+        <Route path="branding" element={<AdminBranding />} />
+        <Route path="*" element={<AdminDashboard />} />
+      </Route>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="store" element={<Store />} />

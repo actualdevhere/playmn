@@ -29,15 +29,24 @@ function readImage(file: File, maxW: number, maxH: number, png = false): Promise
   });
 }
 
-export default function OwnerBranding() {
+/** /owner/branding (old link): branding lives in each server's own admin panel now. */
+export default function OwnerBrandingRedirect() {
   const { user, loaded } = useSession();
-  const { servers, sid, setSid, server } = useOwnerServer();
+  const { servers } = useOwnerServer();
+  if (loaded && !user) return <Navigate to={loginPath()} replace />;
+  if (!servers) return null;
+  return servers.length ? <Navigate to={`/s/${servers[0].slug}/admin/branding`} replace /> : <main style={{flex: "1", padding: "8px"}}><NoServer what="brand its website" /></main>;
+}
+
+/** The Branding page of a server's admin panel (/s/<slug>/admin/branding). */
+export function BrandingEditor({ serverId, serverName }: { serverId: string; serverName: string }) {
+  const sid = serverId;
+  const server = { name: serverName };
   const [d, setD] = useState<Data | null>(null);
   const [draft, setDraft] = useState<Data | null>(null);
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const load = useCallback(() => { if (sid) api<Data>(`/owner/branding?server=${sid}`).then((x) => { setD(x); setDraft(x); }).catch(() => {}); }, [sid]);
   useEffect(() => { setD(null); setDraft(null); load(); }, [load]);
-  if (loaded && !user) return <Navigate to={loginPath()} replace />;
   const set = (p: Partial<Data>) => setDraft((o) => (o ? { ...o, ...p } : o));
   const setBrand = (p: Partial<Brand>) => setDraft((o) => (o ? { ...o, brand: { ...o.brand, ...p } } : o));
   const changes = d && draft ? JSON.stringify(d) !== JSON.stringify(draft) : false;
@@ -59,14 +68,14 @@ export default function OwnerBranding() {
 
   return (
     <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
-      <OwnerHeader title="Branding" servers={servers} sid={sid} setSid={setSid} extra={draft && <>
+      <OwnerHeader title="Branding" servers={null} sid={sid} setSid={() => {}} extra={draft && <>
         {changes && <span style={{fontSize: "13px", color: "#FBBF24"}}>{"Unsaved changes"}</span>}
         {changes && <button type="button" onClick={() => setDraft(d)} style={{...small, height: "40px"}}>{"Discard"}</button>}
         <a href={`/s/${draft.slug}`} target="_blank" rel="noopener noreferrer" style={{...small, height: "40px", display: "inline-flex", alignItems: "center", textDecoration: "none"}}>{"View site ↗"}</a>
         <button type="button" disabled={!changes} onClick={publish} style={{...small, height: "40px", background: "#4F5BEA", color: "#FFF", fontWeight: "600", opacity: changes ? 1 : 0.5}}>{"Publish brand"}</button>
       </>} />
       {msg && <div role="status" style={{fontSize: "13px", color: msg.ok ? "#4ADE80" : "#FF8A5B"}}>{msg.text}</div>}
-      {servers && servers.length === 0 ? <NoServer what="brand its website" /> : draft && b && (
+      {draft && b && (
       <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 400px", gap: "20px", alignItems: "start"}}>
         <div style={{display: "flex", flexDirection: "column", gap: "16px", minWidth: "0"}}>
           <div style={card}>
