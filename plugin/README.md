@@ -10,6 +10,7 @@ Connects a Minecraft server to Playmn: links it to an owner's account and report
 - Tracks playtime, blocks mined and mobs killed per player for leaderboards on your Playmn page (`track-stats`).
 - Delivers Playmn store purchases: runs the item's console commands when the buyer is online, then reports back.
 - Chat bridge (`chat-bridge`): in-game chat shows live on your Playmn page, `/g <message>` talks to every Playmn server, and players can chat into the game from the web as `[Web]`.
+- Ranked: `/playmn match <winner> <loser> <mode> [score]` reports a duel result for Playmn ELO and tiers (turn on ranked hosting in the dashboard; call it from your duels plugin's end-of-match commands).
 
 ## Build
 

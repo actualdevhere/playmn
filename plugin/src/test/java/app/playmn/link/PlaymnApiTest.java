@@ -74,6 +74,22 @@ class PlaymnApiTest {
         assertTrue(cr.body().get("since").getAsLong() > 0);
         assertTrue(cr.body().getAsJsonObject("settings").has("global"));
 
+        // Ranked: refused until the owner turns on ranked hosting; with -Dplaymn.ranked=1 (hosting on) a result is rated.
+        JsonObject match = new JsonObject();
+        match.addProperty("winner", "RankA");
+        match.addProperty("loser", "RankB");
+        match.addProperty("mode", "sword");
+        match.addProperty("score", "3-1");
+        PlaymnApi.Result mr = api.post("/plugin/match", match, key);
+        if (System.getProperty("playmn.ranked", "").isBlank()) {
+            assertEquals(403, mr.status());
+        } else {
+            assertTrue(mr.ok(), mr.error());
+            assertTrue(mr.body().get("rated").getAsBoolean());
+            assertTrue(mr.body().getAsJsonObject("winner").get("delta").getAsInt() > 0);
+            assertTrue(mr.body().getAsJsonObject("loser").get("delta").getAsInt() < 0);
+        }
+
         // Store deliveries: with -Dplaymn.order=<paid order's buyer name>, the heartbeat hands it over and /plugin/delivered acks it.
         String buyer = System.getProperty("playmn.buyer", "");
         if (!buyer.isBlank()) {

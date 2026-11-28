@@ -59,3 +59,15 @@ Every ~2 seconds: `POST /api/plugin/chat` with the server key:
 { "since": 1234, "messages": [{ "id": 1234, "channel": "global", "source": "game", "name": "Alex", "text": "gg", "server": "Cubiq" }], "settings": { "global": true, "slow": 0 } }
 ```
 Send `since: 0` on the first call: Playmn starts from the newest message, so restarts don't replay history.
+
+## Ranked matches
+
+Servers with ranked hosting on (Playmn → Dashboard → Ranked hosting) report results:
+
+`POST /api/plugin/match` with the server key:
+```json
+{ "winner": "Steve", "loser": "Alex", "mode": "Sword", "score": "3-1" }
+```
+Modes: Sword, Axe, Crystal, UHC, Pot, SMP, Mace. Reply: `{ "rated": true, "winner": { "rating": 1072, "delta": 19, "tier": "HT5" }, "loser": { … } }`,
+or `{ "rated": false, "reason": "…" }` when the integrity check holds the match for review (same two players 6+ times in 24h, or a network-banned player).
+In game this is `/playmn match <winner> <loser> <mode> [score]`, for duels plugins to run from the console at the end of a match.

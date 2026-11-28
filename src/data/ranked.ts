@@ -1,3 +1,6 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+
 // Ranked sample data. Sword matches the design exactly; the other modes are sample
 // ladders in the same shape until the ranked backend exists.
 
@@ -89,5 +92,45 @@ export function modeStats(mode: Mode): ModeStats {
   return {
     rating, tier: me.tier, delta: rating - series[series.length - 2], peak, peakTier: tierFor(peak), series,
     band: { lo: THRESHOLDS[idx], hi: THRESHOLDS[idx + 1] ?? null },
+  };
+}
+
+// ---------- Real ranked data (worker: GET /api/ranked/:mode) ----------
+
+export type RankedHost = { name: string; slug: string; address: string; online: boolean; players: number };
+export type RecentMatch = { opponent: string; won: boolean; score: string; delta: number; theirTier: string };
+type RealMe = { recent: RecentMatch[]; place: number; rating: number; peak: number; tier: string; peakTier: string; wins: number; losses: number; series: number[]; form: string };
+type RealRanked = { total: number; ladder: (LadderEntry & { wins: number; losses: number })[]; me: RealMe | null; hosts: RankedHost[] };
+
+function statsFrom(me: RealMe): ModeStats {
+  // Pad to the chart's 13 points so a new player's line still spans the chart.
+  const series = [...me.series];
+  while (series.length < 13) series.unshift(series[0] ?? me.rating);
+  const idx = THRESHOLDS.findIndex(([t]) => t === me.tier);
+  return { rating: me.rating, tier: me.tier, delta: me.series.length > 1 ? me.rating - me.series[me.series.length - 2] : 0, peak: me.peak, peakTier: me.peakTier, series,
+    band: { lo: THRESHOLDS[idx], hi: THRESHOLDS[idx + 1] ?? null } };
+}
+
+/**
+ * Ladder, your standing and your rating card for a mode. Real once any ranked match has been played in that mode;
+ * until then the design's sample data (so the pages never look empty).
+ */
+export function useRanked(mode: Mode) {
+  const [d, setD] = useState<RealRanked | null>(null);
+  useEffect(() => {
+    let live = true;
+    setD(null);
+    if (mode === "Overall") return;
+    api<RealRanked>(`/ranked/${mode}`).then((r) => live && setD(r)).catch(() => {});
+    return () => { live = false; };
+  }, [mode]);
+  const real = !!d && d.total > 0;
+  return {
+    real,
+    entries: real ? d!.ladder : ladder(mode),
+    me: real ? (d!.me ? { place: d!.me.place, rating: d!.me.rating, tier: d!.me.tier, form: d!.me.form } : null) : myStanding(mode),
+    stats: real ? (d!.me ? statsFrom(d!.me) : null) : modeStats(mode),
+    hosts: d?.hosts ?? [],
+    recent: real ? d!.me?.recent ?? [] : null,
   };
 }

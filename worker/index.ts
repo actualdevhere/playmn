@@ -375,6 +375,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ announcement: a?.on && a.text ? { text: a.text, at: a.at } : null });
   }
   if (path === "/plans" && method === "GET") return json({ plans: await getPlans(env) });
+  const rk = path.match(/^\/ranked\/(\w{2,10})$/);
+  if (rk && method === "GET") return rankedLadder(env, user, rk[1]);
   const sc = path.match(/^\/servers\/([a-z0-9-]{1,30})\/chat$/);
   if (sc) return serverChat(req, env, user, sc[1], method, url);
   // Type-ahead: players (by Playmn or Discord name) and listed servers.
@@ -424,6 +426,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path.startsWith("/owner/store")) return ownerStore(req, env, user, path, method, url);
     if (path.startsWith("/owner/discord")) return ownerDiscord(req, env, user, path, method, url);
     if (path === "/owner/chat") return ownerChat(req, env, user, method, url);
+    if (path === "/owner/ranked") return ownerRanked(req, env, user, method, url);
     const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
     if (hist && method === "GET") {
       const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(hist[1], user.id).first();
@@ -538,6 +541,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const row = auth ? await env.DB.prepare("SELECT id, name, chat FROM servers WHERE api_key_hash = ? AND suspended_at IS NULL").bind(await sha256(auth)).first<{ id: string; name: string; chat: string }>() : null;
     if (!row) return fail(401, "Unknown server key.");
     return pluginChat(req, env, row);
+  }
+  // A ranked match result from a ranked-host server (the duels plugin runs /playmn match …).
+  if (path === "/plugin/match" && method === "POST") {
+    const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const row = auth ? await env.DB.prepare("SELECT id, ranked FROM servers WHERE api_key_hash = ? AND suspended_at IS NULL").bind(await sha256(auth)).first<{ id: string; ranked: number }>() : null;
+    if (!row) return fail(401, "Unknown server key.");
+    if (!row.ranked) return fail(403, "Ranked hosting is off for this server. Turn it on in Playmn → Dashboard → Ranked hosting.");
+    return reportMatch(env, row.id, (await body(req)) ?? {});
   }
   // The plugin reports which store deliveries it ran.
   if (path === "/plugin/delivered" && method === "POST") {
@@ -1111,6 +1122,7 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
       newServers: await n("SELECT COUNT(*) AS n FROM servers WHERE created_at > ?", now() - 30 * 864e5),
       verified: await n("SELECT COUNT(*) AS n FROM servers WHERE verified_at IS NOT NULL"),
       reports: await n("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open'"),
+      flagged: await n("SELECT COUNT(*) AS n FROM ranked_matches WHERE status = 'flagged'"),
       signups: (await env.DB.prepare("SELECT CAST((? - created_at) / 86400000 AS INTEGER) AS d, COUNT(*) AS n FROM users WHERE created_at > ? GROUP BY d").bind(now(), now() - 14 * 864e5).all<{ d: number; n: number }>()).results,
       offline: (await env.DB.prepare("SELECT name, slug, last_seen_at FROM servers WHERE connected_at IS NOT NULL AND suspended_at IS NULL AND last_seen_at < ? ORDER BY last_seen_at DESC LIMIT 5").bind(now() - 120_000).all()).results,
       top: (await env.DB.prepare(`SELECT s.id, s.name, s.slug, s.logo, s.players_online, s.last_seen_at, s.verified_at, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id
@@ -1124,6 +1136,7 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
       chat: await n("SELECT COUNT(DISTINCT target_id) AS n FROM reports WHERE status = 'open' AND kind = 'dm'"),
       support: await n("SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'"),
       payments: await n("SELECT COUNT(*) AS n FROM invoices WHERE status = 'pending'"),
+      ranked: await n("SELECT COUNT(*) AS n FROM ranked_matches WHERE status = 'flagged'"),
     });
   }
   if (path === "/admin/support" && method === "GET") {
@@ -1148,6 +1161,9 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
     return json({ ok: true });
   }
   if (path.startsWith("/admin/payments") || path.startsWith("/admin/settings") || path.startsWith("/admin/chat")) return adminMore(req, env, user, path, method);
+  if (path === "/admin/ranked" && method === "GET") return adminRanked(env, url);
+  const rv = path.match(/^\/admin\/ranked\/([\w-]+)$/);
+  if (rv && method === "POST") return adminRankedAction(env, rv[1], (await body<{ action?: string }>(req))?.action ?? "");
   if (path === "/admin/reports" && method === "GET") {
     const status = url.searchParams.get("status") === "resolved" ? "resolved" : "open";
     const { results } = await env.DB.prepare(`SELECT r.kind, r.target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT r.reason) AS reasons, MIN(r.created_at) AS first, MAX(r.status) AS status, MAX(h.name) AS handler,
@@ -1863,4 +1879,137 @@ async function ownerChat(req: Request, env: Env, user: User, method: string, url
     return json({ settings: next });
   }
   return fail(405, "Method not allowed.");
+}
+
+// ---------- Ranked ----------
+const RANKED_MODES = ["Sword", "Axe", "Crystal", "UHC", "Pot", "SMP", "Mace"];
+const START_RATING = 1000;
+function tierOf(rating: number) {
+  const steps: [number, string][] = [[2000, "HT1"], [1850, "LT1"], [1700, "HT2"], [1550, "LT2"], [1400, "HT3"], [1300, "LT3"], [1200, "HT4"], [1100, "LT4"], [1000, "HT5"]];
+  return steps.find(([min]) => rating >= min)?.[1] ?? "LT5";
+}
+/** Standard ELO; new players (under 10 games) move faster. */
+function eloDelta(a: number, b: number, games: number) {
+  const k = games < 10 ? 40 : 24;
+  return Math.round(k * (1 - 1 / (1 + 10 ** ((b - a) / 400))));
+}
+
+async function reportMatch(env: Env, serverId: string, b: { mode?: string; winner?: string; loser?: string; score?: string }) {
+  const mode = RANKED_MODES.find((m) => m.toLowerCase() === String(b.mode ?? "").toLowerCase());
+  const winner = String(b.winner ?? ""), loser = String(b.loser ?? "");
+  if (!mode) return fail(400, `Unknown mode. Use one of: ${RANKED_MODES.join(", ")}.`);
+  if (!/^\w{3,16}$/.test(winner) || !/^\w{3,16}$/.test(loser) || winner.toLowerCase() === loser.toLowerCase()) return fail(400, "Give two different Minecraft names.");
+  const score = String(b.score ?? "").replace(/[^0-9-]/g, "").slice(0, 7);
+  const wk = winner.toLowerCase(), lk = loser.toLowerCase(), t = now();
+  // Integrity: the same pair over and over in a day looks like boosting; banned accounts never gain rating.
+  const pair = await env.DB.prepare(`SELECT COUNT(*) AS n FROM ranked_matches WHERE mode = ? AND created_at > ? AND status != 'voided'
+    AND ((lower(winner) = ? AND lower(loser) = ?) OR (lower(winner) = ? AND lower(loser) = ?))`).bind(mode, t - 864e5, wk, lk, lk, wk).first<{ n: number }>();
+  const banned = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE lower(name) IN (?, ?) AND banned_at IS NOT NULL AND (banned_until IS NULL OR banned_until > ?)").bind(wk, lk, t).first<{ n: number }>();
+  const flag = (banned?.n ?? 0) > 0 ? "Banned player" : (pair?.n ?? 0) >= 5 ? "Same opponents 6+ times in 24h" : "";
+  const get = (k: string, name: string) => env.DB.prepare("SELECT * FROM ranked_ratings WHERE name_key = ? AND mode = ?").bind(k, mode).first<{ rating: number; wins: number; losses: number }>()
+    .then((r) => r ?? { rating: START_RATING, wins: 0, losses: 0, name });
+  const [w, l] = await Promise.all([get(wk, winner), get(lk, loser)]);
+  const id = crypto.randomUUID();
+  if (flag) {
+    await env.DB.prepare("INSERT INTO ranked_matches (id, server_id, mode, winner, loser, score, winner_after, loser_after, status, flag_reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'flagged', ?, ?)")
+      .bind(id, serverId, mode, winner, loser, score, w.rating, l.rating, flag, t).run();
+    return json({ ok: true, rated: false, reason: flag });
+  }
+  const gain = Math.max(1, eloDelta(w.rating, l.rating, w.wins + w.losses));
+  const loss = Math.max(1, eloDelta(w.rating, l.rating, l.wins + l.losses));
+  const wAfter = w.rating + gain, lAfter = Math.max(0, l.rating - loss);
+  const up = (k: string, name: string, rating: number, win: boolean) => env.DB.prepare(`INSERT INTO ranked_ratings (name_key, mode, name, rating, peak, wins, losses, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (name_key, mode) DO UPDATE SET name = excluded.name, rating = excluded.rating, peak = MAX(peak, excluded.rating), wins = wins + ?, losses = losses + ?, updated_at = excluded.updated_at`)
+    .bind(k, mode, name, rating, Math.max(rating, START_RATING), win ? 1 : 0, win ? 0 : 1, t, win ? 1 : 0, win ? 0 : 1);
+  await env.DB.batch([
+    up(wk, winner, wAfter, true), up(lk, loser, lAfter, false),
+    env.DB.prepare("INSERT INTO ranked_matches (id, server_id, mode, winner, loser, score, winner_delta, loser_delta, winner_after, loser_after, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, serverId, mode, winner, loser, score, gain, -loss, wAfter, lAfter, t),
+  ]);
+  return json({ ok: true, rated: true, winner: { rating: wAfter, delta: gain, tier: tierOf(wAfter) }, loser: { rating: lAfter, delta: -loss, tier: tierOf(lAfter) } });
+}
+
+async function rankedLadder(env: Env, user: User | null, modeIn: string) {
+  const mode = RANKED_MODES.find((m) => m.toLowerCase() === modeIn.toLowerCase());
+  if (!mode) return fail(404, "Unknown mode.");
+  const { results } = await env.DB.prepare("SELECT name, rating, wins, losses FROM ranked_ratings WHERE mode = ? ORDER BY rating DESC LIMIT 100").bind(mode).all<{ name: string; rating: number; wins: number; losses: number }>();
+  const total = await env.DB.prepare("SELECT COUNT(*) AS n FROM ranked_ratings WHERE mode = ?").bind(mode).first<{ n: number }>();
+  let me = null;
+  if (user) {
+    const r = await env.DB.prepare("SELECT rating, peak, wins, losses FROM ranked_ratings WHERE name_key = ? AND mode = ?").bind(user.name.toLowerCase(), mode).first<{ rating: number; peak: number; wins: number; losses: number }>();
+    if (r) {
+      const place = await env.DB.prepare("SELECT COUNT(*) + 1 AS n FROM ranked_ratings WHERE mode = ? AND rating > ?").bind(mode, r.rating).first<{ n: number }>();
+      const { results: hist } = await env.DB.prepare(`SELECT CASE WHEN lower(winner) = ?1 THEN winner_after ELSE loser_after END AS r, lower(winner) = ?1 AS won FROM ranked_matches
+        WHERE mode = ?2 AND status = 'rated' AND (lower(winner) = ?1 OR lower(loser) = ?1) ORDER BY created_at DESC LIMIT 14`).bind(user.name.toLowerCase(), mode).all<{ r: number; won: number }>();
+      const { results: recent } = await env.DB.prepare(`SELECT winner, loser, score, winner_delta, loser_delta, winner_after, loser_after, lower(winner) = ?1 AS won FROM ranked_matches
+        WHERE mode = ?2 AND status = 'rated' AND (lower(winner) = ?1 OR lower(loser) = ?1) ORDER BY created_at DESC LIMIT 8`).bind(user.name.toLowerCase(), mode)
+        .all<{ winner: string; loser: string; score: string; winner_delta: number; loser_delta: number; winner_after: number; loser_after: number; won: number }>();
+      const recentOut = recent.map((m) => ({ opponent: m.won ? m.loser : m.winner, won: !!m.won, score: m.score, delta: m.won ? m.winner_delta : m.loser_delta, theirTier: tierOf(m.won ? m.loser_after : m.winner_after) }));
+      me = { place: place?.n ?? 0, rating: r.rating, peak: r.peak, tier: tierOf(r.rating), peakTier: tierOf(r.peak), wins: r.wins, losses: r.losses, recent: recentOut,
+        series: hist.map((h) => h.r).reverse(), form: `${hist.filter((h) => h.won).length} wins in last ${hist.length} matches` };
+    }
+  }
+  const { results: hosts } = await env.DB.prepare(`SELECT name, slug, game_address, last_seen_at, players_online FROM servers WHERE ranked = 1 AND connected_at IS NOT NULL AND hidden = 0 AND suspended_at IS NULL
+    ORDER BY (last_seen_at > ?) DESC, players_online DESC LIMIT 20`).bind(now() - 120_000).all<{ name: string; slug: string; game_address: string | null; last_seen_at: number | null; players_online: number }>();
+  return json({ mode, total: total?.n ?? 0, ladder: results.map((e) => ({ ...e, tier: tierOf(e.rating) })), me,
+    hosts: hosts.map((h) => { const online = !!h.last_seen_at && now() - h.last_seen_at < 120_000; return { name: h.name, slug: h.slug, address: h.game_address ?? `${h.slug}.playmn.app`, online, players: online ? h.players_online : 0 }; }) });
+}
+
+async function ownerRanked(req: Request, env: Env, user: User, method: string, url: URL) {
+  const srv = await env.DB.prepare("SELECT id, ranked FROM servers WHERE id = ? AND owner_id = ?").bind(url.searchParams.get("server") ?? "", user.id).first<{ id: string; ranked: number }>();
+  if (!srv) return fail(404, "Server not found.");
+  if (method === "PUT") {
+    const b = await body<{ ranked?: boolean }>(req);
+    await env.DB.prepare("UPDATE servers SET ranked = ? WHERE id = ?").bind(b?.ranked ? 1 : 0, srv.id).run();
+    return json({ ranked: !!b?.ranked });
+  }
+  const [{ results }, today] = await Promise.all([
+    env.DB.prepare("SELECT mode, winner, loser, score, winner_delta, loser_delta, status, flag_reason, created_at FROM ranked_matches WHERE server_id = ? ORDER BY created_at DESC LIMIT 50").bind(srv.id).all(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM ranked_matches WHERE server_id = ? AND created_at > ?").bind(srv.id, now() - 864e5).first<{ n: number }>(),
+  ]);
+  return json({ ranked: !!srv.ranked, today: today?.n ?? 0, matches: results });
+}
+
+async function adminRanked(env: Env, url: URL) {
+  const view = url.searchParams.get("view") === "all" ? "all" : "flagged";
+  const { results } = await env.DB.prepare(`SELECT m.*, s.name AS server FROM ranked_matches m JOIN servers s ON s.id = m.server_id ${view === "flagged" ? "WHERE m.status = 'flagged'" : ""} ORDER BY m.created_at DESC LIMIT 100`).all();
+  const n = async (sql: string, ...b: unknown[]) => (await env.DB.prepare(sql).bind(...b).first<{ n: number }>())?.n ?? 0;
+  return json({
+    matches: results,
+    stats: { today: await n("SELECT COUNT(*) AS n FROM ranked_matches WHERE created_at > ?", now() - 864e5), flagged: await n("SELECT COUNT(*) AS n FROM ranked_matches WHERE status = 'flagged'"),
+      players: await n("SELECT COUNT(DISTINCT name_key) AS n FROM ranked_ratings"), hosts: await n("SELECT COUNT(*) AS n FROM servers WHERE ranked = 1 AND suspended_at IS NULL") },
+  });
+}
+/** approve: rate a flagged match now. void: undo a rated match's rating change (or drop a flagged one). */
+async function adminRankedAction(env: Env, matchId: string, action: string) {
+  const m = await env.DB.prepare("SELECT * FROM ranked_matches WHERE id = ?").bind(matchId).first<{ id: string; server_id: string; mode: string; winner: string; loser: string; score: string; winner_delta: number; loser_delta: number; status: string }>();
+  if (!m) return fail(404, "Match not found.");
+  if (action === "void") {
+    const stmts = [env.DB.prepare("UPDATE ranked_matches SET status = 'voided' WHERE id = ?").bind(m.id)];
+    if (m.status === "rated") {
+      stmts.push(env.DB.prepare("UPDATE ranked_ratings SET rating = MAX(0, rating - ?), wins = MAX(0, wins - 1) WHERE name_key = ? AND mode = ?").bind(m.winner_delta, m.winner.toLowerCase(), m.mode));
+      stmts.push(env.DB.prepare("UPDATE ranked_ratings SET rating = rating - ?, losses = MAX(0, losses - 1) WHERE name_key = ? AND mode = ?").bind(m.loser_delta, m.loser.toLowerCase(), m.mode));
+    }
+    await env.DB.batch(stmts);
+    return json({ ok: true });
+  }
+  if (action === "approve" && m.status === "flagged") {
+    // An admin looked at it and it's fine: rate it now (rateDirect re-inserts the match as rated).
+    await env.DB.prepare("DELETE FROM ranked_matches WHERE id = ?").bind(m.id).run();
+    return rateDirect(env, m);
+  }
+  return fail(400, "Unknown action.");
+}
+async function rateDirect(env: Env, m: { id: string; server_id: string; mode: string; winner: string; loser: string; score: string }) {
+  const get = (k: string) => env.DB.prepare("SELECT rating, wins, losses FROM ranked_ratings WHERE name_key = ? AND mode = ?").bind(k, m.mode).first<{ rating: number; wins: number; losses: number }>().then((r) => r ?? { rating: START_RATING, wins: 0, losses: 0 });
+  const [w, l] = await Promise.all([get(m.winner.toLowerCase()), get(m.loser.toLowerCase())]);
+  const gain = Math.max(1, eloDelta(w.rating, l.rating, w.wins + w.losses)), loss = Math.max(1, eloDelta(w.rating, l.rating, l.wins + l.losses));
+  const t = now();
+  const up = (name: string, rating: number, win: boolean) => env.DB.prepare(`INSERT INTO ranked_ratings (name_key, mode, name, rating, peak, wins, losses, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (name_key, mode) DO UPDATE SET rating = excluded.rating, peak = MAX(peak, excluded.rating), wins = wins + ?, losses = losses + ?, updated_at = excluded.updated_at`)
+    .bind(name.toLowerCase(), m.mode, name, rating, Math.max(rating, START_RATING), win ? 1 : 0, win ? 0 : 1, t, win ? 1 : 0, win ? 0 : 1);
+  await env.DB.batch([up(m.winner, w.rating + gain, true), up(m.loser, Math.max(0, l.rating - loss), false),
+    env.DB.prepare("INSERT INTO ranked_matches (id, server_id, mode, winner, loser, score, winner_delta, loser_delta, winner_after, loser_after, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(m.id, m.server_id, m.mode, m.winner, m.loser, m.score, gain, -loss, w.rating + gain, Math.max(0, l.rating - loss), t)]);
+  return json({ ok: true });
 }

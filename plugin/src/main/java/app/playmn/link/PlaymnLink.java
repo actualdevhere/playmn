@@ -187,6 +187,44 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
         });
     }
 
+    // ---------- Ranked ----------
+    /** /playmn match <winner> <loser> <mode> [score] — for duels plugins to run from console when a match ends. */
+    private void match(CommandSender sender, String[] args) {
+        if (args.length < 4) {
+            say(sender, "Usage: /playmn match <winner> <loser> <mode> [score]   modes: Sword, Axe, Crystal, UHC, Pot, SMP, Mace", NamedTextColor.YELLOW);
+            return;
+        }
+        if (apiKey().isBlank()) { say(sender, "Not linked to Playmn yet.", NamedTextColor.RED); return; }
+        JsonObject body = new JsonObject();
+        body.addProperty("winner", args[1]);
+        body.addProperty("loser", args[2]);
+        body.addProperty("mode", args[3]);
+        if (args.length > 4) body.addProperty("score", args[4]);
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                PlaymnApi.Result res = api.post("/plugin/match", body, apiKey());
+                Bukkit.getScheduler().runTask(this, () -> {
+                    if (!res.ok() || res.body() == null) { say(sender, res.error(), NamedTextColor.RED); return; }
+                    if (!res.body().get("rated").getAsBoolean()) {
+                        say(sender, "Match saved for review (" + res.body().get("reason").getAsString() + ").", NamedTextColor.YELLOW);
+                        return;
+                    }
+                    JsonObject w = res.body().getAsJsonObject("winner"), l = res.body().getAsJsonObject("loser");
+                    tell(args[1], "+" + w.get("delta").getAsInt() + " rating · " + w.get("rating").getAsInt() + " (" + w.get("tier").getAsString() + " " + args[3] + ")", NamedTextColor.GREEN);
+                    tell(args[2], l.get("delta").getAsInt() + " rating · " + l.get("rating").getAsInt() + " (" + l.get("tier").getAsString() + " " + args[3] + ")", NamedTextColor.RED);
+                    say(sender, "Ranked: " + args[1] + " beat " + args[2] + " in " + args[3] + ".", NamedTextColor.GREEN);
+                });
+            } catch (Exception e) {
+                Bukkit.getScheduler().runTask(this, () -> say(sender, "Couldn't reach Playmn; match not recorded.", NamedTextColor.RED));
+            }
+        });
+    }
+
+    private void tell(String player, String text, NamedTextColor color) {
+        Player p = Bukkit.getPlayerExact(player);
+        if (p != null && !text.isEmpty()) p.sendMessage(Component.text("[Playmn Ranked] ", NamedTextColor.BLUE).append(Component.text(text, color)));
+    }
+
     // ---------- Chat bridge ----------
     private String serverName() { return getConfig().getString("server-name", "here"); }
 
@@ -324,12 +362,13 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
                 link(sender, args[1].trim().toUpperCase(Locale.ROOT));
             }
             case "status" -> status(sender);
+            case "match" -> match(sender, args);
             case "unlink" -> {
                 getConfig().set("api-key", "");
                 saveConfig();
                 say(sender, "Unlinked. This server no longer reports to Playmn.", NamedTextColor.YELLOW);
             }
-            default -> say(sender, "Usage: /playmn <link|status|unlink>", NamedTextColor.YELLOW);
+            default -> say(sender, "Usage: /playmn <link|status|unlink|match>", NamedTextColor.YELLOW);
         }
         return true;
     }
@@ -384,6 +423,6 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        return args.length == 1 ? List.of("link", "status", "unlink").stream().filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList() : List.of();
+        return args.length == 1 ? List.of("link", "status", "unlink", "match").stream().filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList() : List.of();
     }
 }
