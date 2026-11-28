@@ -205,3 +205,10 @@ a, a:visited { color: inherit; text-decoration: none; }
 .pm-spin { display: inline-block; animation: pm-spin .8s linear infinite; }
 @keyframes pm-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 .pm-pulse { display: inline-block; animation: pm-pulse 1.4s ease-in-out infinite; }
+
+/* No browser spin arrows on number fields: Playmn uses plain text-style inputs. */
+input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+/* Dropdown list: open with the same pop as other menus. */
+.pm-select-list { animation: pop-in .12s ease-out; }
+.pm-select button:focus-visible { outline: 2px solid #4F5BEA; outline-offset: 2px; }

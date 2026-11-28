@@ -1,4 +1,5 @@
 // Owner dashboard: leaderboards. Built from the design's Stats board (exact styles), with stats the Playmn plugin reports.
+import { Select } from "../components/select";
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { BOARD_INFO, Leaderboard } from "../components/leaderboards";
@@ -42,7 +43,7 @@ export default function PlaymnOwnerStats() {
   return (
     <main style={{flex: "1", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
       <div style={{display: "flex", alignItems: "center", gap: "12px"}}><div style={{flex: "1", fontSize: "26px", fontWeight: "700", letterSpacing: "-0.02em"}}>{"Stats"}</div>
-        {servers && servers.length > 1 && <select aria-label="Server" value={sid} onChange={(e) => setSid(e.target.value)} style={{height: "36px", padding: "0 10px", borderRadius: "10px", background: "#121214", border: "1px solid #2A2A2F", color: "#EDEDEF", fontFamily: "inherit"}}>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}
+        {servers && servers.length > 1 && <Select aria-label="Server" value={sid} onChange={setSid} options={servers.map((s) => ({ value: s.id, label: s.name }))} style={{height: "36px", padding: "0 10px", borderRadius: "10px", background: "#121214", border: "1px solid #2A2A2F", color: "#EDEDEF", fontSize: "14px", width: "200px"}} />}
         <img src={me.src} alt="" width="36" height="36" style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...me.style}} /></div>
       <div style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "10px", background: "#121214", alignSelf: "flex-start"}}><Link style={{height: "34px", padding: "0 14px", borderRadius: "8px", display: "flex", alignItems: "center", fontSize: "14px", textDecoration: "none", background: "#222226", color: "#EDEDEF"}} to="/owner/stats">{"Leaderboards"}</Link><Link style={{height: "34px", padding: "0 14px", borderRadius: "8px", display: "flex", alignItems: "center", fontSize: "14px", textDecoration: "none", background: "transparent", color: "#8E8E96"}} to="/owner/stats/achievements">{"Achievements"}</Link></div>
       {servers && servers.length === 0 ? (

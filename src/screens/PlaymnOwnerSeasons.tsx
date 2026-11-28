@@ -1,4 +1,5 @@
 // Owner dashboard: seasons. Built from the design's Seasons board (exact styles), saved through /api/owner/seasons.
+import { Select } from "../components/select";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { listServers, type OwnedServer } from "../data/owner";
@@ -75,7 +76,7 @@ export default function PlaymnOwnerSeasons() {
           </div>
           {servers && servers.length > 1 && (
             <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={label}>{"Server"}</span>
-              <select value={f.serverId} disabled={!!f.id} onChange={(e) => set({ serverId: e.target.value })} style={field}>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+              <Select aria-label="Server" value={f.serverId} disabled={!!f.id} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} style={field} /></label>
           )}
           <div className="form-2" style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px"}}>
             <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={label}>{"Name"}</span><input className="design-input" value={f.name} maxLength={40} placeholder="Season 3" onChange={(e) => set({ name: e.target.value })} style={field} /></label>

@@ -1,4 +1,5 @@
 // Super-admin: every Playmn account, with network bans. Built from the design's admin Players board (exact styles), with /api/admin/players.
+import { Select } from "../components/select";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
@@ -100,8 +101,8 @@ export default function PlaymnSAPlayers() {
           <div style={{fontSize: "16px", fontWeight: "600", marginBottom: "12px"}}>{"Network ban"}</div>
           <div style={{display: "flex", flexDirection: "column", gap: "12px"}}>
             <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Player"}</span><input className="design-input" list="ban-players" value={target} placeholder="Name" onChange={(e) => setTarget(e.target.value)} style={field} /><datalist id="ban-players">{list.filter((p) => !p.banned && !p.admin).map((p) => <option key={p.id} value={p.name} />)}</datalist></label>
-            <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Reason"}</span><select value={reason} onChange={(e) => setReason(e.target.value)} style={field}>{REASONS.map((r) => <option key={r}>{r}</option>)}</select></label>
-            <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Length"}</span><select value={days ?? ""} onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)} style={field}>{LENGTHS.map(([t, d]) => <option key={t} value={d ?? ""}>{t}</option>)}</select></label>
+            <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Reason"}</span><Select aria-label="Reason" value={reason} onChange={setReason} options={REASONS} style={field} /></label>
+            <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Length"}</span><Select aria-label="Length" value={days == null ? "" : String(days)} onChange={(v) => setDays(v ? Number(v) : null)} options={LENGTHS.map(([t, d]) => ({ value: d == null ? "" : String(d), label: t }))} style={field} /></label>
             <div style={{padding: "12px", borderRadius: "10px", background: "#19191C", fontSize: "13px", color: "#8E8E96"}}>{"Signs them out everywhere and blocks the Playmn account from signing in, posting and messaging until the ban ends."}</div>
             <button type="submit" style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", display: "flex", justifyContent: "center", alignItems: "center", gap: "8px", border: "0", cursor: "pointer", fontFamily: "inherit"}}>{"Ban on all servers"}</button>
             {msg && <div role="status" style={{fontSize: "13px", color: msg.ok ? "#4ADE80" : "#FF8A5B"}}>{msg.text}</div>}

@@ -1,4 +1,5 @@
 // Owner billing: plan, Pro upgrade by bank transfer (wire.mn later), payout bank account, invoices. Design's Billing styles.
+import { Select } from "../components/select";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { WirePay } from "../components/wire-pay";
@@ -148,7 +149,7 @@ export default function PlaymnBilling() {
                 <span style={{color: "#8E8E96"}}>{b.payout.holder}</span>
               </div>
             ) : <>
-              <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Bank"}</span><select value={bank.bank} onChange={(e) => setBank({ ...bank, bank: e.target.value })} style={field}>{b.banks.map((x) => <option key={x}>{x}</option>)}</select></label>
+              <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Bank"}</span><Select aria-label="Bank" value={bank.bank} onChange={(v) => setBank({ ...bank, bank: v })} options={b.banks} style={field} /></label>
               <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Account number"}</span><input className="design-input" inputMode="numeric" value={bank.account} placeholder="5012345678" onChange={(e) => setBank({ ...bank, account: e.target.value })} style={field} /></label>
               <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"IBAN (optional)"}</span><input className="design-input" value={bank.iban} placeholder="MN12 0005 00 5012345678" onChange={(e) => setBank({ ...bank, iban: e.target.value })} style={field} /></label>
               <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Account holder name"}</span><input className="design-input" value={bank.holder} placeholder="As shown at your bank" onChange={(e) => setBank({ ...bank, holder: e.target.value })} style={field} /></label>

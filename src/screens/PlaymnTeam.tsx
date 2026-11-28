@@ -1,4 +1,5 @@
 // Owner dashboard: team. Built from the design's Team page (exact styles), with real members.
+import { Select } from "../components/select";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { listServers, type OwnedServer } from "../data/owner";
@@ -55,8 +56,8 @@ export default function PlaymnTeam() {
         <div style={{fontSize: "16px", fontWeight: "600", marginBottom: "14px"}}>{"Add someone"}</div>
         <div style={{display: "flex", gap: "10px", flexWrap: "wrap"}}>
           <input className="design-input" aria-label="Playmn name or Discord username" placeholder="Playmn name or Discord username" value={who} onChange={(e) => setWho(e.target.value)} style={{...field, flex: "1", minWidth: "200px"}} />
-          <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)} style={{...field, width: "160px"}}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>
-          <select aria-label="Servers" value={scope} onChange={(e) => setScope(e.target.value)} style={{...field, width: "180px"}}><option value="">All servers</option>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          <Select aria-label="Role" value={role} onChange={setRole} options={ROLES} style={{...field, display: "flex", alignItems: "center", width: "160px"}} />
+          <Select aria-label="Servers" value={scope} onChange={setScope} options={[{ value: "", label: "All servers" }, ...servers.map((s) => ({ value: s.id, label: s.name }))]} style={{...field, display: "flex", alignItems: "center", width: "180px"}} />
           <button type="submit" disabled={!who.trim()} style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer", opacity: who.trim() ? 1 : 0.5}}>{"Add"}</button>
         </div>
         <div role="status" style={{marginTop: "10px", fontSize: "13px", minHeight: "18px", color: msg ? (msg.ok ? "#4ADE80" : "#FF8A5B") : "#8E8E96"}}>{msg?.text ?? "They need a Playmn account (Discord sign-in works). They'll get a notification."}</div>
@@ -68,9 +69,9 @@ export default function PlaymnTeam() {
             <span style={{display: "flex", alignItems: "center", gap: "10px", minWidth: "0"}}><img src={avatar(m.avatar).src} alt="" width="32" height="32" style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", ...avatar(m.avatar).style}} /><Link to={`/u/${m.name}`} style={{overflow: "hidden", textOverflow: "ellipsis", color: "#EDEDEF", textDecoration: "none"}}>{m.name}{m.you ? " (you)" : ""}</Link></span>
             <span>{m.role === "Owner"
               ? <span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: `${ROLE_COLOR.Owner}22`, color: ROLE_COLOR.Owner, fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>{"Owner"}</span>
-              : <select aria-label={`Role for ${m.name}`} value={m.role} onChange={(e) => update(m, { role: e.target.value })} style={{...small, color: ROLE_COLOR[m.role]}}>{ROLES.map((r) => <option key={r}>{r}</option>)}</select>}</span>
+              : <Select aria-label={`Role for ${m.name}`} value={m.role} onChange={(v) => update(m, { role: v })} options={ROLES} style={{...small, display: "flex", alignItems: "center", width: "140px", color: ROLE_COLOR[m.role]}} />}</span>
             <span>{m.role === "Owner" ? m.access
-              : <select aria-label={`Servers for ${m.name}`} value={m.serverId ?? ""} onChange={(e) => update(m, { serverId: e.target.value || null })} style={small}><option value="">All servers</option>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>}</span>
+              : <Select aria-label={`Servers for ${m.name}`} value={m.serverId ?? ""} onChange={(v) => update(m, { serverId: v || null })} options={[{ value: "", label: "All servers" }, ...servers.map((s) => ({ value: s.id, label: s.name }))]} style={{...small, display: "flex", alignItems: "center", width: "160px"}} />}</span>
             <span style={{color: "#8E8E96"}}>{seen(m.lastSeen)}</span>
             <span>{!m.you && <button type="button" aria-label={`Remove ${m.name}`} title="Remove" onClick={() => remove(m)} style={{width: "32px", height: "32px", borderRadius: "8px", border: "0", background: "transparent", color: "#8E8E96", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center"}}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>}</span>
           </div>

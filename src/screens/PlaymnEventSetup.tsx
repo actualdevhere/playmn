@@ -1,4 +1,5 @@
 // Owner dashboard: events. Built from the design's event setup board (exact styles), saved through /api/owner/events.
+import { Select } from "../components/select";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { listServers, type OwnedServer } from "../data/owner";
@@ -94,7 +95,7 @@ export default function PlaymnEventSetup() {
             </div>
             {servers && servers.length > 1 && (
               <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Server"}</span>
-                <select value={f.serverId} disabled={!!f.id} onChange={(e) => set({ serverId: e.target.value })} style={field}>{servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+                <Select aria-label="Server" value={f.serverId} disabled={!!f.id} onChange={(v) => set({ serverId: v })} options={servers.map((s) => ({ value: s.id, label: s.name }))} style={field} /></label>
             )}
             <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Name"}</span><input className="design-input" value={f.name} maxLength={40} placeholder="Sword Cup #5" onChange={(e) => set({ name: e.target.value })} style={field} /></label>
             <div style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Mode"}</span>
@@ -106,15 +107,15 @@ export default function PlaymnEventSetup() {
                 <button key={m} type="button" role="radio" aria-checked={f.format === m} onClick={() => set({ format: m })} style={{padding: "14px", borderRadius: "12px", display: "flex", flexDirection: "column", gap: "4px", ...pick(f.format === m), color: "#EDEDEF"}}><span style={{fontSize: "14px", fontWeight: "600"}}>{m}</span><span style={{fontSize: "12px", color: "#8E8E96"}}>{FORMAT_HINT[m]}</span></button>))}</div>
             </div>
             <div className="form-3" style={{display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "12px"}}>
-              <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Players"}</span><select value={f.players} onChange={(e) => set({ players: Number(e.target.value) })} style={field}>{EVENT.players.map((n) => <option key={n} value={n}>{n}</option>)}</select></label>
-              <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Match"}</span><select value={f.match} onChange={(e) => set({ match: e.target.value })} style={field}>{EVENT.match.map((n) => <option key={n}>{n}</option>)}</select></label>
-              <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Team size"}</span><select value={f.teamSize} onChange={(e) => set({ teamSize: e.target.value })} style={field}>{EVENT.team.map((n) => <option key={n}>{n}</option>)}</select></label>
+              <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Players"}</span><Select aria-label="Players" value={String(f.players)} onChange={(v) => set({ players: Number(v) })} options={EVENT.players.map(String)} style={field} /></label>
+              <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Match"}</span><Select aria-label="Match" value={f.match} onChange={(v) => set({ match: v })} options={EVENT.match} style={field} /></label>
+              <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Team size"}</span><Select aria-label="Team size" value={f.teamSize} onChange={(v) => set({ teamSize: v })} options={EVENT.team} style={field} /></label>
             </div>
             <div className="form-2" style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px"}}>
               <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Sign-ups close"}</span><input type="datetime-local" value={f.close} onChange={(e) => set({ close: e.target.value })} style={field} /></label>
               <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Starts"}</span><input type="datetime-local" value={f.start} onChange={(e) => set({ start: e.target.value })} style={field} /></label>
             </div>
-            <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Minimum tier"}</span><select value={f.minTier} onChange={(e) => set({ minTier: e.target.value })} style={field}>{EVENT.tier.map((n) => <option key={n} value={n}>{n || "Anyone can join"}</option>)}</select></label>
+            <label style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={label}>{"Minimum tier"}</span><Select aria-label="Minimum tier" value={f.minTier} onChange={(v) => set({ minTier: v })} options={EVENT.tier.map((n) => ({ value: n, label: n || "Anyone can join" }))} style={field} /></label>
             <div><Toggle on={f.onNetwork} label="Show on Playmn network" onChange={(v) => set({ onNetwork: v })} /></div>
           </div>
         </form>

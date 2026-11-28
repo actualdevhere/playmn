@@ -1,4 +1,5 @@
 // /support: a player's or owner's tickets with the Playmn team. Same look as the admin Support desk.
+import { Select } from "../components/select";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
 import { TicketThread, type TicketInfo } from "../components/ticket-thread";
@@ -43,7 +44,7 @@ export default function SupportPage() {
             <div style={{fontSize: "18px", fontWeight: "600"}}>New ticket</div>
             <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>Subject</span><input className="design-input" value={form.subject} maxLength={80} placeholder="Plugin won't link" onChange={(e) => setForm({ ...form, subject: e.target.value })} style={field} /></label>
             <div className="form-2" style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px"}}>
-              <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>Topic</span><select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} style={field}>{cats.map((c) => <option key={c}>{c}</option>)}</select></label>
+              <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>Topic</span><Select aria-label="Topic" value={form.category} onChange={(v) => setForm({ ...form, category: v })} options={cats} style={field} /></label>
               <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>Server (optional)</span><input className="design-input" value={form.server} maxLength={40} placeholder="Cubiq" onChange={(e) => setForm({ ...form, server: e.target.value })} style={field} /></label>
             </div>
             <label style={{display: "flex", flexDirection: "column", gap: "6px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>What's going on?</span><textarea className="design-input" value={form.text} maxLength={2000} rows={6} placeholder="What happened, what you expected, and anything you already tried." onChange={(e) => setForm({ ...form, text: e.target.value })} style={{...field, height: "auto", padding: "12px 14px", resize: "vertical", lineHeight: "1.5"}} /></label>

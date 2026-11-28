@@ -1,4 +1,5 @@
 // Super-admin plans & settings: Free/Pro limits and prices, Playmn's bank account for Pro transfers, network announcement.
+import { Select } from "../components/select";
 import { useEffect, useState, type CSSProperties } from "react";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
@@ -43,7 +44,7 @@ export default function PlaymnSASettings() {
         <form onSubmit={(e) => { e.preventDefault(); save("bank", { bank: d.bank }); }} style={{...card, gap: "12px"}}>
           <div style={{fontSize: "16px", fontWeight: "600"}}>{"Playmn bank account"}</div>
           <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Owners see this when they upgrade to Pro and pay by transfer. wire.mn replaces this when it's connected."}</div>
-          <select value={d.bank!.bank} onChange={(e) => setD({ ...d, bank: { ...d.bank!, bank: e.target.value } })} style={field}>{d.banks.map((b) => <option key={b}>{b}</option>)}</select>
+          <Select aria-label="Bank" value={d.bank!.bank} onChange={(v) => setD({ ...d, bank: { ...d.bank!, bank: v } })} options={d.banks} style={field} />
           <input className="design-input" aria-label="Account number" placeholder="Account number" value={d.bank!.account} onChange={(e) => setD({ ...d, bank: { ...d.bank!, account: e.target.value } })} style={field} />
           <input className="design-input" aria-label="IBAN" placeholder="IBAN (MN…)" value={d.bank!.iban} onChange={(e) => setD({ ...d, bank: { ...d.bank!, iban: e.target.value } })} style={field} />
           <input className="design-input" aria-label="Account holder" placeholder="Account holder (company or name)" value={d.bank!.holder} onChange={(e) => setD({ ...d, bank: { ...d.bank!, holder: e.target.value } })} style={field} />
