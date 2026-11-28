@@ -366,6 +366,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ seasons: results.map((r) => ({ ...seasonOut(r), server: r.server, slug: r.slug, logo: r.logo, accent: r.accent })) });
   }
 
+  if (path === "/support" || path.startsWith("/support/")) return support(req, env, user, path, method);
   if (path.startsWith("/admin/")) return admin(req, env, user, path, method, url);
 
   if (path === "/reports" && method === "POST") {
@@ -387,6 +388,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path.startsWith("/owner/team")) return team(req, env, user, path, method);
     if (path.startsWith("/owner/seasons")) return ownerSeasons(req, env, user, path, method);
     if (path.startsWith("/owner/events")) return ownerEvents(req, env, user, path, method);
+    const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
+    if (hist && method === "GET") {
+      const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(hist[1], user.id).first();
+      if (!srv) return fail(404, "Server not found.");
+      const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
+      const { results } = await env.DB.prepare("SELECT hour, peak FROM server_history WHERE server_id = ? AND hour >= ? ORDER BY hour").bind(hist[1], now() - days * 864e5).all<{ hour: number; peak: number }>();
+      return json({ days, points: results });
+    }
     const st = path.match(/^\/owner\/servers\/([\w-]+)\/stats$/);
     if (st) {
       const srv = await env.DB.prepare("SELECT id, boards FROM servers WHERE id = ? AND owner_id = ?").bind(st[1], user.id).first<{ id: string; boards: string }>();
@@ -481,6 +490,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       .bind(players, now(), b?.version?.slice(0, 40) ?? null, row.id).run();
     // Anyone online right now who is network-banned gets kicked by the plugin.
     await saveStats(env, row.id, b?.stats);
+    await env.DB.prepare("INSERT INTO server_history (server_id, hour, peak) VALUES (?, ?, ?) ON CONFLICT (server_id, hour) DO UPDATE SET peak = MAX(peak, excluded.peak)")
+      .bind(row.id, Math.floor(now() / 3600e3) * 3600e3, players).run();
     const names = (Array.isArray(b?.players) ? b!.players : []).filter((n) => typeof n === "string" && /^\w{1,16}$/.test(n)).slice(0, 500);
     return json({ ok: true, kick: names.length ? await bannedAmong(env, names) : [] });
   }
@@ -1039,6 +1050,32 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
         WHERE s.connected_at IS NOT NULL ORDER BY (s.last_seen_at > ?) DESC, s.players_online DESC LIMIT 5`).bind(now() - 120_000).all()).results,
     });
   }
+  if (path === "/admin/counts" && method === "GET") {
+    const reports = await env.DB.prepare("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open'").first<{ n: number }>();
+    const tickets = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'").first<{ n: number }>();
+    return json({ reports: reports?.n ?? 0, support: tickets?.n ?? 0 });
+  }
+  if (path === "/admin/support" && method === "GET") {
+    const view = url.searchParams.get("view") ?? "open";
+    const where = view === "solved" ? "t.status = 'solved'" : view === "mine" ? "t.status = 'open' AND t.assigned_to = ?" : "t.status = 'open'";
+    const stmt = env.DB.prepare(`SELECT t.id, t.subject, t.category, t.server, t.status, t.created_at, t.updated_at, u.name AS author, u.discord_id, u.discord_avatar, a.name AS assignee,
+        (SELECT staff FROM ticket_messages m WHERE m.ticket_id = t.id ORDER BY created_at DESC LIMIT 1) AS last_staff
+      FROM tickets t JOIN users u ON u.id = t.user_id LEFT JOIN users a ON a.id = t.assigned_to WHERE ${where} ORDER BY t.updated_at ${view === "solved" ? "DESC" : "ASC"} LIMIT 200`);
+    const { results } = await (view === "mine" ? stmt.bind(user.id) : stmt).all<TicketRow & { author: string; discord_id: string | null; discord_avatar: string | null; assignee: string | null; last_staff: number | null }>();
+    return json({ tickets: results.map((t) => ({ ...ticketOut(t), author: t.author, avatar: avatarOf(t), assignee: t.assignee, waiting: !t.last_staff })) });
+  }
+  const tk = path.match(/^\/admin\/support\/([\w-]+)$/);
+  if (tk && method === "PATCH") {
+    const b = await body<{ status?: string; assign?: boolean }>(req);
+    const t = await env.DB.prepare("SELECT id, user_id, subject FROM tickets WHERE id = ?").bind(tk[1]).first<{ id: string; user_id: string; subject: string }>();
+    if (!t) return fail(404, "Ticket not found.");
+    if (b?.assign !== undefined) await env.DB.prepare("UPDATE tickets SET assigned_to = ? WHERE id = ?").bind(b.assign ? user.id : null, t.id).run();
+    if (b?.status === "solved" || b?.status === "open") {
+      await env.DB.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").bind(b.status, now(), t.id).run();
+      if (b.status === "solved") await notify(env, t.user_id, user.id, { category: "Servers", title: `Support marked “${t.subject}” solved`, detail: "Reply if it's not fixed and it reopens.", link: `/support?t=${t.id}` });
+    }
+    return json({ ok: true });
+  }
   if (path === "/admin/reports" && method === "GET") {
     const status = url.searchParams.get("status") === "resolved" ? "resolved" : "open";
     const { results } = await env.DB.prepare(`SELECT r.kind, r.target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT r.reason) AS reasons, MIN(r.created_at) AS first, MAX(r.status) AS status, MAX(h.name) AS handler,
@@ -1135,4 +1172,57 @@ async function leaderboards(env: Env, serverId: string, boardsRaw: string, limit
     out[b] = results;
   }
   return out;
+}
+
+// ---------- Support tickets ----------
+const TICKET_CATEGORIES = ["Account", "Server setup", "Plugin", "Ranked", "Billing", "Report a player", "Other"];
+type TicketRow = { id: string; subject: string; category: string; server: string; status: string; created_at: number; updated_at: number };
+const ticketOut = (t: TicketRow) => ({ id: t.id, subject: t.subject, category: t.category, server: t.server, status: t.status, createdAt: t.created_at, updatedAt: t.updated_at });
+
+async function support(req: Request, env: Env, user: User | null, path: string, method: string): Promise<Response> {
+  if (!user) return fail(401, "Sign in first.");
+  const isAdmin = !!(await env.DB.prepare("SELECT is_admin FROM users WHERE id = ?").bind(user.id).first<{ is_admin: number }>())?.is_admin;
+  if (path === "/support" && method === "GET") {
+    const { results } = await env.DB.prepare("SELECT id, subject, category, server, status, created_at, updated_at FROM tickets WHERE user_id = ? ORDER BY status = 'solved', updated_at DESC LIMIT 50").bind(user.id).all<TicketRow>();
+    return json({ tickets: results.map(ticketOut), categories: TICKET_CATEGORIES });
+  }
+  if (path === "/support" && method === "POST") {
+    const b = await body<{ subject?: string; category?: string; text?: string; server?: string }>(req);
+    const subject = (b?.subject ?? "").trim().slice(0, 80), text = (b?.text ?? "").trim().slice(0, 2000);
+    if (subject.length < 4) return fail(400, "Add a short subject.");
+    if (text.length < 10) return fail(400, "Tell us a bit more (10+ characters).");
+    if (!TICKET_CATEGORIES.includes(b?.category ?? "")) return fail(400, "Pick a topic.");
+    const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE user_id = ? AND status = 'open'").bind(user.id).first<{ n: number }>();
+    if ((open?.n ?? 0) >= 5) return fail(400, "You have 5 open tickets. Wait for an answer on those first.");
+    const tid = id(), t = now();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO tickets (id, user_id, subject, category, server, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(tid, user.id, subject, b!.category, (b?.server ?? "").trim().slice(0, 40), t, t),
+      env.DB.prepare("INSERT INTO ticket_messages (id, ticket_id, user_id, staff, text, created_at) VALUES (?, ?, ?, 0, ?, ?)").bind(id(), tid, user.id, text, t),
+    ]);
+    return json({ id: tid }, 201);
+  }
+  const m = path.match(/^\/support\/([\w-]+)(\/messages)?$/);
+  if (!m) return fail(404, "Not found.");
+  const t = await env.DB.prepare("SELECT t.*, u.name AS author FROM tickets t JOIN users u ON u.id = t.user_id WHERE t.id = ?").bind(m[1]).first<TicketRow & { user_id: string; author: string; assigned_to: string | null }>();
+  if (!t || (t.user_id !== user.id && !isAdmin)) return fail(404, "Ticket not found.");
+  if (!m[2] && method === "GET") {
+    const { results } = await env.DB.prepare(`SELECT m.id, m.text, m.staff, m.created_at AS at, u.name AS author, u.discord_id, u.discord_avatar FROM ticket_messages m JOIN users u ON u.id = m.user_id
+      WHERE m.ticket_id = ? ORDER BY m.created_at`).bind(t.id).all<{ id: string; text: string; staff: number; at: number; author: string; discord_id: string | null; discord_avatar: string | null }>();
+    return json({ ticket: { ...ticketOut(t), author: t.author }, messages: results.map((x) => ({ id: x.id, text: x.text, staff: !!x.staff, at: x.at, author: x.author, avatar: avatarOf(x), mine: x.author === user.name })) });
+  }
+  if (m[2] && method === "POST") {
+    const b = await body<{ text?: string }>(req);
+    const text = (b?.text ?? "").trim().slice(0, 2000);
+    if (!text) return fail(400, "Write a message.");
+    const staff = isAdmin && t.user_id !== user.id ? 1 : 0;
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO ticket_messages (id, ticket_id, user_id, staff, text, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id(), t.id, user.id, staff, text, now()),
+      // A reply from the player reopens a solved ticket; staff replying claims it if nobody has.
+      env.DB.prepare(`UPDATE tickets SET updated_at = ?, status = CASE WHEN ? = 0 THEN 'open' ELSE status END, assigned_to = CASE WHEN ? = 1 AND assigned_to IS NULL THEN ? ELSE assigned_to END WHERE id = ?`)
+        .bind(now(), staff, staff, user.id, t.id),
+    ]);
+    if (staff) await notify(env, t.user_id, user.id, { category: "Servers", title: `Playmn support replied: ${t.subject}`, detail: text.slice(0, 120), link: `/support?t=${t.id}` });
+    return json({ ok: true }, 201);
+  }
+  return fail(405, "Method not allowed.");
 }

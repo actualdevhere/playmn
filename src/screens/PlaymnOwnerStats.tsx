@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { BOARD_INFO, Leaderboard } from "../components/leaderboards";
+import { PlayersChart } from "../components/players-chart";
 import { listServers, type OwnedServer } from "../data/owner";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
@@ -47,6 +48,7 @@ export default function PlaymnOwnerStats() {
       {servers && servers.length === 0 ? (
         <div style={{padding: "24px", borderRadius: "16px", background: "#121214", display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap"}}><span style={{flex: "1", fontSize: "14px", color: "#8E8E96"}}>Add a server and install the Playmn plugin to get leaderboards.</span><Link to="/setup" style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>Add your server</Link></div>
       ) : (
+      <>{sid && <PlayersChart serverId={sid} />}
       <div className="server-cols" style={{display: "flex", gap: "40px", alignItems: "flex-start"}}>
         <div style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "18px"}}><div>
           <div style={{fontSize: "16px", fontWeight: "600"}}>{"Leaderboards"}</div>
@@ -73,7 +75,7 @@ export default function PlaymnOwnerStats() {
           <Leaderboard board={preview} rows={stats?.leaderboards[preview] ?? []} />
           <div style={{marginTop: "12px", fontSize: "12px", color: "#8E8E96"}}>{"Your Playmn page shows the top 10 of each board you turn on."}</div>
         </div>
-      </div>
+      </div></>
       )}
     </main>
   );

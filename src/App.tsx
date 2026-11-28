@@ -6,7 +6,7 @@ import NetworkLayout from "./layouts/NetworkLayout";
 import OwnerLayout from "./layouts/OwnerLayout";
 import CubiqAdminLayout from "./layouts/generated/CubiqAdminLayout";
 import CubiqSiteLayout from "./layouts/generated/CubiqSiteLayout";
-import SuperAdminLayout from "./layouts/generated/SuperAdminLayout";
+import SuperAdminLayout from "./layouts/SuperAdminLayout";
 
 // Sidebar areas generated from the design (scripts/convert-design.py).
 const SIDEBAR_LAYOUTS = { CubiqSite: CubiqSiteLayout, CubiqAdmin: CubiqAdminLayout, SuperAdmin: SuperAdminLayout } as const;
@@ -41,6 +41,7 @@ const Feed = lazy(() => import("./screens/PlaymnFeed"));
 const Login = lazy(() => import("./screens/Login"));
 const ServerPage = lazy(() => import("./screens/ServerPage"));
 const ProfilePage = lazy(() => import("./screens/ProfilePage"));
+const SupportPage = lazy(() => import("./screens/SupportPage"));
 
 // Every board from the design, by name, for browsing the whole design.
 function AllPages() {
@@ -78,6 +79,7 @@ export default function App() {
             <Route path="/composer" element={<Feed />} />
             <Route path="/server/:slug" element={<ServerPage />} />
             <Route path="/u/:name" element={<ProfilePage />} />
+            <Route path="/support" element={<SupportPage />} />
             <Route path="/identity" element={<MyProfile />} />
             {routes.filter((r) => r.layout === "network").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
