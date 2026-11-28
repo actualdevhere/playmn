@@ -12,6 +12,8 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -26,6 +28,9 @@ import java.util.logging.Level;
 public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listener {
     /** Recent join checks: name -> (kick message or "" if allowed, time checked). Saves a request on quick rejoins. */
     private final Map<String, Map.Entry<String, Long>> checked = new ConcurrentHashMap<>();
+    /** Stats gathered since the last successful heartbeat: name -> {playtime seconds, blocks, mobs}. */
+    private final Map<String, long[]> pending = new ConcurrentHashMap<>();
+    private volatile long lastTick = System.currentTimeMillis();
     private PlaymnApi api;
     private BukkitTask heartbeat;
     private volatile Instant lastReport;
@@ -69,13 +74,37 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
         body.addProperty("playersOnline", Bukkit.getOnlinePlayers().size());
         body.addProperty("version", serverVersion());
         com.google.gson.JsonArray names = new com.google.gson.JsonArray();
-        for (Player p : Bukkit.getOnlinePlayers()) names.add(p.getName());
+        long nowMs = System.currentTimeMillis();
+        long secs = Math.min(600, Math.max(0, (nowMs - lastTick) / 1000));
+        lastTick = nowMs;
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            names.add(p.getName());
+            if (secs > 0) bump(p.getName(), 0, secs);
+        }
         body.add("players", names);
+        // Send a snapshot; subtract it only once Playmn has it, so nothing is lost or counted twice.
+        Map<String, long[]> sent = new java.util.HashMap<>();
+        JsonObject stats = new JsonObject();
+        pending.forEach((name, v) -> {
+            long[] copy = v.clone();
+            if (copy[0] == 0 && copy[1] == 0 && copy[2] == 0) return;
+            sent.put(name, copy);
+            JsonObject o = new JsonObject();
+            o.addProperty("playtime", copy[0]);
+            o.addProperty("blocks", copy[1]);
+            o.addProperty("mobs", copy[2]);
+            stats.add(name, o);
+        });
+        if (getConfig().getBoolean("track-stats", true)) body.add("stats", stats);
         try {
             PlaymnApi.Result res = api.post("/plugin/heartbeat", body, key);
             if (res.ok()) {
                 lastReport = Instant.now();
                 lastError = null;
+                sent.forEach((name, v) -> pending.computeIfPresent(name, (k, cur) -> {
+                    for (int i = 0; i < 3; i++) cur[i] -= v[i];
+                    return cur[0] == 0 && cur[1] == 0 && cur[2] == 0 && Bukkit.getPlayerExact(k) == null ? null : cur;
+                }));
                 if (enforceBans() && res.body() != null && res.body().has("kick")) {
                     for (var el : res.body().getAsJsonArray("kick")) {
                         JsonObject k = el.getAsJsonObject();
@@ -96,6 +125,25 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
             if (!msg.equals(lastError)) getLogger().log(Level.WARNING, msg);
             lastError = msg;
         }
+    }
+
+    private void bump(String name, int index, long by) {
+        pending.compute(name, (k, v) -> {
+            if (v == null) v = new long[3];
+            v[index] += by;
+            return v;
+        });
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBreak(BlockBreakEvent event) {
+        bump(event.getPlayer().getName(), 1, 1);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onKill(EntityDeathEvent event) {
+        Player killer = event.getEntity().getKiller();
+        if (killer != null && !(event.getEntity() instanceof Player)) bump(killer.getName(), 2, 1);
     }
 
     private boolean enforceBans() {

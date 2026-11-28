@@ -331,7 +331,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const { results: staff } = await env.DB.prepare(`SELECT u.name, u.discord_id, u.discord_avatar, t.role FROM team_members t JOIN users u ON u.id = t.user_id
       WHERE t.owner_id = (SELECT owner_id FROM servers WHERE id = ?) AND (t.server_id IS NULL OR t.server_id = ?) ORDER BY CASE t.role WHEN 'Admin' THEN 0 WHEN 'Moderator' THEN 1 ELSE 2 END, u.name`)
       .bind(row.id, row.id).all<{ name: string; discord_id: string | null; discord_avatar: string | null; role: string }>();
-    return json({ server: { ...publicServer(row), owner: row.owner, staff: staff.map((m) => ({ name: m.name, role: m.role, avatar: avatarOf(m) })) } });
+    return json({ server: { ...publicServer(row), owner: row.owner, staff: staff.map((m) => ({ name: m.name, role: m.role, avatar: avatarOf(m) })), leaderboards: await leaderboards(env, row.id, row.boards, 10) } });
   }
 
   if (path === "/events" && method === "GET") {
@@ -368,12 +368,39 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   if (path.startsWith("/admin/")) return admin(req, env, user, path, method, url);
 
+  if (path === "/reports" && method === "POST") {
+    if (!user) return fail(401, "Sign in to report.");
+    const b = await body<{ kind?: string; id?: string; reason?: string }>(req);
+    const kind = b?.kind === "reply" ? "reply" : b?.kind === "post" ? "post" : null;
+    const reason = (b?.reason ?? "").trim().slice(0, 60);
+    if (!kind || !b?.id || !REPORT_REASONS.includes(reason)) return fail(400, "Pick a reason.");
+    const exists = await env.DB.prepare(`SELECT user_id FROM ${kind === "post" ? "posts" : "replies"} WHERE id = ?`).bind(b.id).first<{ user_id: string }>();
+    if (!exists) return fail(404, "That's already gone.");
+    if (exists.user_id === user.id) return fail(400, "You can't report your own post.");
+    await env.DB.prepare("INSERT OR IGNORE INTO reports (id, kind, target_id, reporter_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id(), kind, b.id, user.id, reason, now()).run();
+    return json({ ok: true });
+  }
+
   // ---------- Owner dashboard: servers ----------
   if (path.startsWith("/owner/")) {
     if (!user) return fail(401, "Sign in first.");
     if (path.startsWith("/owner/team")) return team(req, env, user, path, method);
     if (path.startsWith("/owner/seasons")) return ownerSeasons(req, env, user, path, method);
     if (path.startsWith("/owner/events")) return ownerEvents(req, env, user, path, method);
+    const st = path.match(/^\/owner\/servers\/([\w-]+)\/stats$/);
+    if (st) {
+      const srv = await env.DB.prepare("SELECT id, boards FROM servers WHERE id = ? AND owner_id = ?").bind(st[1], user.id).first<{ id: string; boards: string }>();
+      if (!srv) return fail(404, "Server not found.");
+      if (method === "PATCH") {
+        const b = await body<{ boards?: string[] }>(req);
+        const boards = [...new Set((b?.boards ?? []).filter((x) => BOARDS.includes(x)))].slice(0, 4);
+        await env.DB.prepare("UPDATE servers SET boards = ? WHERE id = ?").bind(JSON.stringify(boards), srv.id).run();
+        return json({ ok: true, boards });
+      }
+      const totals = await env.DB.prepare("SELECT COUNT(*) AS players, COALESCE(SUM(playtime), 0) AS playtime, COALESCE(SUM(blocks), 0) AS blocks, COALESCE(SUM(mobs), 0) AS mobs FROM player_stats WHERE server_id = ?")
+        .bind(srv.id).first<{ players: number; playtime: number; blocks: number; mobs: number }>();
+      return json({ boards: parseBoards(srv.boards), totals, leaderboards: await leaderboards(env, srv.id, JSON.stringify(BOARDS), 3) });
+    }
     if (path === "/owner/servers" && method === "GET") {
       const { results } = await env.DB.prepare(`SELECT ${SERVER_COLS} FROM servers WHERE owner_id = ? ORDER BY created_at`).bind(user.id).all<ServerRow>();
       return json({ servers: results.map(publicServer) });
@@ -448,11 +475,12 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
     const row = auth ? await env.DB.prepare("SELECT id FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string }>() : null;
     if (!row) return fail(401, "Unknown server key.");
-    const b = await body<{ playersOnline?: number; version?: string; players?: string[] }>(req);
+    const b = await body<{ playersOnline?: number; version?: string; players?: string[]; stats?: Record<string, { playtime?: number; blocks?: number; mobs?: number }> }>(req);
     const players = Math.max(0, Math.min(100_000, Math.floor(Number(b?.playersOnline) || 0)));
     await env.DB.prepare("UPDATE servers SET players_online = ?, last_seen_at = ?, version = COALESCE(?, version) WHERE id = ?")
       .bind(players, now(), b?.version?.slice(0, 40) ?? null, row.id).run();
     // Anyone online right now who is network-banned gets kicked by the plugin.
+    await saveStats(env, row.id, b?.stats);
     const names = (Array.isArray(b?.players) ? b!.players : []).filter((n) => typeof n === "string" && /^\w{1,16}$/.test(n)).slice(0, 500);
     return json({ ok: true, kick: names.length ? await bannedAmong(env, names) : [] });
   }
@@ -793,9 +821,9 @@ async function discordFinish(req: Request, env: Env, url: URL, code: string, nex
 type ServerRow = {
   id: string; name: string; slug: string; accent: string; logo: string | null; game_address: string | null;
   platform: string | null; version: string | null; connected_at: number | null; last_seen_at: number | null; players_online: number;
-  tags: string; description: string; created_at: number;
+  tags: string; description: string; created_at: number; boards: string;
   hidden: number; suspended_at: number | null; verified_at: number | null };
-const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online, tags, description, created_at, hidden, suspended_at, verified_at";
+const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online, tags, description, created_at, hidden, suspended_at, verified_at, boards";
 const GENRES = ["Survival", "PvP", "SMP", "Skyblock", "Bedwars", "Faction", "Economy", "Minigames", "Creative", "Practice"];
 const RESERVED = new Set(["www", "api", "app", "admin", "mc", "play", "playmn", "support", "help", "status", "mail"]);
 const ACCENTS = ["#4F5BEA", "#10B981", "#EF4444", "#8B5CF6", "#F59E0B", "#EDEDEF"];
@@ -807,7 +835,7 @@ function publicServer(r: ServerRow) {
     id: r.id, name: r.name, slug: r.slug, accent: r.accent, logo: r.logo, gameAddress: r.game_address,
     platform: r.platform, version: r.version, connected: !!r.connected_at, online, playersOnline: online ? r.players_online : 0,
     tags: JSON.parse(r.tags || "[]") as string[], description: r.description, createdAt: r.created_at,
-    verified: !!r.verified_at, hidden: !!r.hidden, suspended: !!r.suspended_at,
+    verified: !!r.verified_at, hidden: !!r.hidden, suspended: !!r.suspended_at, boards: parseBoards(r.boards),
   };
 }
 /** Up to 3 genres from the known list. */
@@ -1004,11 +1032,35 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
       banned: await n("SELECT COUNT(*) AS n FROM users WHERE banned_at IS NOT NULL AND (banned_until IS NULL OR banned_until > ?)", now()),
       newServers: await n("SELECT COUNT(*) AS n FROM servers WHERE created_at > ?", now() - 30 * 864e5),
       verified: await n("SELECT COUNT(*) AS n FROM servers WHERE verified_at IS NOT NULL"),
+      reports: await n("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open'"),
       signups: (await env.DB.prepare("SELECT CAST((? - created_at) / 86400000 AS INTEGER) AS d, COUNT(*) AS n FROM users WHERE created_at > ? GROUP BY d").bind(now(), now() - 14 * 864e5).all<{ d: number; n: number }>()).results,
       offline: (await env.DB.prepare("SELECT name, slug, last_seen_at FROM servers WHERE connected_at IS NOT NULL AND suspended_at IS NULL AND last_seen_at < ? ORDER BY last_seen_at DESC LIMIT 5").bind(now() - 120_000).all()).results,
       top: (await env.DB.prepare(`SELECT s.id, s.name, s.slug, s.logo, s.players_online, s.last_seen_at, s.verified_at, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id
         WHERE s.connected_at IS NOT NULL ORDER BY (s.last_seen_at > ?) DESC, s.players_online DESC LIMIT 5`).bind(now() - 120_000).all()).results,
     });
+  }
+  if (path === "/admin/reports" && method === "GET") {
+    const status = url.searchParams.get("status") === "resolved" ? "resolved" : "open";
+    const { results } = await env.DB.prepare(`SELECT r.kind, r.target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT r.reason) AS reasons, MIN(r.created_at) AS first, MAX(r.status) AS status, MAX(h.name) AS handler,
+        COALESCE(p.text, rp.text) AS text, COALESCE(p.server, '') AS server, a.name AS author, a.banned_at AS author_banned
+      FROM reports r LEFT JOIN posts p ON r.kind = 'post' AND p.id = r.target_id LEFT JOIN replies rp ON r.kind = 'reply' AND rp.id = r.target_id
+      LEFT JOIN users a ON a.id = COALESCE(p.user_id, rp.user_id) LEFT JOIN users h ON h.id = r.handled_by
+      WHERE ${status === "open" ? "r.status = 'open'" : "r.status != 'open'"} GROUP BY r.kind, r.target_id ORDER BY ${status === "open" ? "n DESC, first" : "MAX(r.handled_at) DESC"} LIMIT 100`)
+      .all<{ kind: string; target_id: string; n: number; reasons: string; first: number; status: string; handler: string | null; text: string | null; server: string; author: string | null; author_banned: number | null }>();
+    const counts = await env.DB.prepare("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open'").first<{ n: number }>();
+    return json({ open: counts?.n ?? 0, reports: results.map((r) => ({ kind: r.kind, id: r.target_id, count: r.n, reasons: (r.reasons ?? "").split(","), at: r.first, status: r.status, handler: r.handler,
+      text: r.text, server: r.server, author: r.author, authorBanned: !!r.author_banned })) });
+  }
+  if (path === "/admin/reports/resolve" && method === "POST") {
+    const b = await body<{ kind?: string; id?: string; action?: string }>(req);
+    if (!b?.id || (b.kind !== "post" && b.kind !== "reply") || (b.action !== "remove" && b.action !== "dismiss")) return fail(400, "Bad request.");
+    if (b.action === "remove") {
+      if (b.kind === "post") await env.DB.batch([env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(b.id), env.DB.prepare("DELETE FROM replies WHERE post_key = ?").bind(b.id)]);
+      else await env.DB.prepare("DELETE FROM replies WHERE id = ?").bind(b.id).run();
+    }
+    await env.DB.prepare("UPDATE reports SET status = ?, handled_by = ?, handled_at = ? WHERE kind = ? AND target_id = ? AND status = 'open'")
+      .bind(b.action === "remove" ? "removed" : "dismissed", user.id, now(), b.kind, b.id).run();
+    return json({ ok: true });
   }
   if (path === "/admin/servers" && method === "GET") {
     const q = `%${(url.searchParams.get("q") ?? "").trim().toLowerCase()}%`;
@@ -1058,4 +1110,29 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
     return json({ ok: true });
   }
   return fail(404, "Not found.");
+}
+
+// ---------- Reports & per-player stats ----------
+const REPORT_REASONS = ["Spam", "Scam", "Harassment", "Cheating or boosting", "Inappropriate", "Other"];
+const BOARDS = ["playtime", "blocks", "mobs"];
+function parseBoards(raw: string | null | undefined): string[] {
+  try { const v = JSON.parse(raw || "[]"); return Array.isArray(v) ? v.filter((x) => BOARDS.includes(x)) : []; } catch { return []; }
+}
+/** Adds the plugin's per-player deltas since its last heartbeat. Deltas are capped so a bad client can't inflate boards. */
+async function saveStats(env: Env, serverId: string, stats: unknown) {
+  if (!stats || typeof stats !== "object") return;
+  const n = (v: unknown, max: number) => Math.max(0, Math.min(max, Math.floor(Number(v) || 0)));
+  const rows = Object.entries(stats as Record<string, { playtime?: number; blocks?: number; mobs?: number }>).filter(([name]) => /^\w{1,16}$/.test(name)).slice(0, 500);
+  if (!rows.length) return;
+  await env.DB.batch(rows.map(([name, d]) => env.DB.prepare(`INSERT INTO player_stats (server_id, name, playtime, blocks, mobs, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (server_id, name) DO UPDATE SET playtime = playtime + excluded.playtime, blocks = blocks + excluded.blocks, mobs = mobs + excluded.mobs, updated_at = excluded.updated_at`)
+    .bind(serverId, name, n(d?.playtime, 600), n(d?.blocks, 20_000), n(d?.mobs, 5_000), now())));
+}
+async function leaderboards(env: Env, serverId: string, boardsRaw: string, limit: number) {
+  const out: Record<string, { name: string; value: number }[]> = {};
+  for (const b of parseBoards(boardsRaw)) {
+    const { results } = await env.DB.prepare(`SELECT name, ${b} AS value FROM player_stats WHERE server_id = ? AND ${b} > 0 ORDER BY ${b} DESC LIMIT ?`).bind(serverId, limit).all<{ name: string; value: number }>();
+    out[b] = results;
+  }
+  return out;
 }

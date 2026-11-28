@@ -42,6 +42,18 @@ class PlaymnApiTest {
         assertTrue(api.post("/plugin/heartbeat", beat, key).ok());
         assertEquals(401, api.post("/plugin/heartbeat", beat, "pmk_wrong").status());
 
+        // Per-player stats are added up across heartbeats.
+        JsonObject stats = new JsonObject();
+        JsonObject steve = new JsonObject();
+        steve.addProperty("playtime", 30);
+        steve.addProperty("blocks", 12);
+        steve.addProperty("mobs", 2);
+        stats.add("StatSteve", steve);
+        beat.add("stats", stats);
+        assertTrue(api.post("/plugin/heartbeat", beat, key).ok());
+        assertTrue(api.post("/plugin/heartbeat", beat, key).ok());
+        beat.remove("stats");
+
         // Network bans: the join check and the heartbeat's kick list (needs -Dplaymn.banned=<a banned Playmn name>).
         if (!banned.isBlank()) {
             JsonObject who = new JsonObject();

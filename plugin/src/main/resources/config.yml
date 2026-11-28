@@ -16,3 +16,6 @@ heartbeat-seconds: 30
 # Keep players banned on the Playmn network off this server (checked when they join, and every heartbeat).
 # If Playmn can't be reached, players are let in.
 enforce-network-bans: true
+
+# Send playtime, blocks mined and mobs killed per player, for leaderboards on your Playmn page.
+track-stats: true

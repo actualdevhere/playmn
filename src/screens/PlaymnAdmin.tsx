@@ -7,7 +7,7 @@ import { avatar } from "../lib/avatar";
 import { useSession } from "../lib/session";
 
 type Overview = {
-  users: number; newUsers: number; servers: number; online: number; players: number; posts: number; banned: number; newServers: number; verified: number;
+  users: number; newUsers: number; reports: number; servers: number; online: number; players: number; posts: number; banned: number; newServers: number; verified: number;
   signups: { d: number; n: number }[];
   offline: { name: string; slug: string; last_seen_at: number | null }[];
   top: { id: string; name: string; slug: string; logo: string | null; players_online: number; last_seen_at: number | null; verified_at: number | null; owner: string }[];
@@ -35,6 +35,7 @@ export default function PlaymnAdmin() {
   const max = Math.max(1, ...days.map((x) => x.n));
   const label = (d: number) => new Date(Date.now() - d * 864e5).toLocaleDateString("en-US", { day: "numeric" });
   const attention = o ? [
+    ...(o.reports > 0 ? [{ text: `${o.reports} reported ${o.reports === 1 ? "post" : "posts"} waiting`, to: "/admin/moderation" }] : []),
     ...o.offline.map((s) => ({ text: `${s.name} ${since(s.last_seen_at)}`, to: "/admin/servers" })),
     ...(o.servers - o.verified > 0 ? [{ text: `${o.servers - o.verified} linked servers not verified yet`, to: "/admin/servers" }] : []),
   ].slice(0, 4) : [];

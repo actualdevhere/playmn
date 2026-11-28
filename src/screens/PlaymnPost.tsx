@@ -1,6 +1,7 @@
 // Forum post with replies. Started from the generated design page; keeps its exact styles.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { ReportButton } from "../components/report-button";
 import { ago, type ApiReply } from "../data/posts";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
@@ -19,7 +20,7 @@ function MyReply({ r, onDelete }: { r: ApiReply; onDelete: () => void }) {
       <div style={{flex: "1", display: "flex", flexDirection: "column", gap: "8px"}}>
         <div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}><Link to={`/u/${r.author}`} style={{color: "inherit", textDecoration: "none"}}>{r.author}</Link>{r.mine && <TierBadge tier="LT2" />}<span style={{fontSize: "12px", fontWeight: "400", color: "#8E8E96"}}>{ago(r.at)}</span><span style={{flex: "1"}} /></div>
         <div style={{fontSize: "14px", lineHeight: "1.5", color: "#C9C9D1", whiteSpace: "pre-wrap"}}>{r.text}</div>
-        {r.mine && <div style={{display: "flex", gap: "14px", fontSize: "12px", color: "#8E8E96"}}><button type="button" onClick={onDelete} style={PLAIN}>Delete</button></div>}
+        <div style={{display: "flex", gap: "14px", fontSize: "12px", color: "#8E8E96"}}>{r.mine ? <button type="button" onClick={onDelete} style={PLAIN}>Delete</button> : <ReportButton kind="reply" id={r.id} style={{fontSize: "12px"}} />}</div>
       </div>
     </div>
   );

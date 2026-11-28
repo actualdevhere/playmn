@@ -19,9 +19,11 @@ Every 30–60 seconds:
 
 `POST /api/plugin/heartbeat` with header `Authorization: Bearer pmk_…`
 ```json
-{ "playersOnline": 42, "version": "Paper 1.21.4", "players": ["Steve", "Alex"] }
+{ "playersOnline": 42, "version": "Paper 1.21.4", "players": ["Steve", "Alex"],
+  "stats": { "Steve": { "playtime": 30, "blocks": 12, "mobs": 2 } } }
 ```
 A server shows as online while heartbeats arrive (within 2 minutes).
+`stats` holds what each player did since the last accepted heartbeat (playtime in seconds); Playmn adds it to the server's leaderboards.
 The reply lists anyone in `players` who is banned on the Playmn network, so the plugin can kick them:
 ```json
 { "ok": true, "kick": [{ "name": "Alex", "reason": "Cheating", "until": 1798000000000, "message": "You are banned from the Playmn network until 2026-12-28. Reason: Cheating" }] }

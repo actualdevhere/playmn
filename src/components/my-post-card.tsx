@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { Link } from "react-router-dom";
+import { ReportButton } from "./report-button";
 import { ago, type ApiPost } from "../data/posts";
 import { avatar } from "../lib/avatar";
 import { Reaction } from "./social";
@@ -22,6 +23,7 @@ export function MyPostCard({ p, onDelete, style }: { p: ApiPost; onDelete: () =>
             <span>{ago(p.at)}</span>
           </div>
         </div>
+        {!p.mine && <ReportButton kind="post" id={p.id} />}
         {p.mine && <button type="button" onClick={onDelete} style={{border: "0", background: "transparent", color: "#8E8E96", fontSize: "13px", cursor: "pointer", fontFamily: "inherit"}}>Delete</button>}
       </div>
       {p.text && <div style={{fontSize: "17px", fontWeight: "700", lineHeight: "1.35", whiteSpace: "pre-wrap"}}>{p.text}</div>}

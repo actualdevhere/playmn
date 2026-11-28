@@ -1,6 +1,7 @@
 // A real server's public page (/server/<slug>), in the design's server-page styles.
 // Shows what Playmn knows about the server; sections without data yet (modes, ranked, forum,
 // top players) appear once those features exist.
+import { Leaderboard } from "../components/leaderboards";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CopyIp, JoinButton } from "../components/server-actions";
@@ -48,7 +49,7 @@ export default function ServerPage() {
             ? <img alt="" height="108" src={server.logo} style={{width: "108px", height: "108px", flex: "none", objectFit: "contain"}} width="108" />
             : <span style={{width: "108px", height: "108px", flex: "none", borderRadius: "24px", background: server.accent, color: server.accent === "#EDEDEF" ? "#0A0A0B" : "#EDEDEF", fontSize: "48px", fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{server.name[0].toUpperCase()}</span>}
           <div style={{flex: "1", minWidth: "0"}}>
-            <div style={{display: "flex", alignItems: "center", gap: "10px"}}><h1 style={{margin: "0", fontSize: "44px", fontWeight: "800", letterSpacing: "-0.02em"}}>{server.name}</h1></div>
+            <div style={{display: "flex", alignItems: "center", gap: "10px"}}><h1 style={{margin: "0", fontSize: "44px", fontWeight: "800", letterSpacing: "-0.02em"}}>{server.name}</h1>{server.verified && <span title="Verified by Playmn" style={{height: "26px", padding: "0 10px", borderRadius: "13px", background: "#4F5BEA33", color: "#A5ACFF", fontSize: "13px", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "5px"}}><svg width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>Verified</span>}</div>
             <div style={{marginTop: "10px", display: "flex", gap: "6px", flexWrap: "wrap"}}>{[...server.tags, ...(version ? [version] : [])].map((t) => <span key={t} style={tag}>{t}</span>)}</div>
           </div>
           <div style={{display: "flex", gap: "8px", flexWrap: "wrap"}}>
@@ -66,6 +67,11 @@ export default function ServerPage() {
         </div>
         <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 360px", gap: "16px", alignItems: "start"}}>
           <div style={box}><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "10px"}}>About</div><div style={{fontSize: "14px", lineHeight: "1.6", color: "#C9C9D1", whiteSpace: "pre-wrap"}}>{server.description || `${server.name} hasn't written a description yet.`}</div></div>
+          {server.leaderboards && Object.keys(server.leaderboards).length > 0 && (
+            <div style={box}><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "14px"}}>Leaderboards</div>
+              <div style={{display: "flex", flexDirection: "column", gap: "24px"}}>{Object.entries(server.leaderboards).map(([b, rows]) => <Leaderboard key={b} board={b} rows={rows} />)}</div>
+            </div>
+          )}
           <div style={box}><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "6px"}}>Staff</div>
             {[{ name: server.owner ?? "", role: "Owner", avatar: null as string | null }, ...(server.staff ?? [])].map((m) => (
               <div key={m.name} style={{height: "50px", display: "flex", alignItems: "center", gap: "10px", borderTop: "1px solid #19191C"}}><img alt="" height="28" src={avatar(m.avatar).src} style={{width: "28px", height: "28px", flex: "none", borderRadius: "4px", ...avatar(m.avatar).style}} width="28" /><Link to={`/u/${m.name}`} style={{flex: "1", fontSize: "14px", color: "#EDEDEF", textDecoration: "none"}}>{m.name}</Link><span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: m.role === "Owner" ? "#4F5BEA22" : m.role === "Admin" ? "#4ADE8022" : "#8E8E9622", color: m.role === "Owner" ? "#4F5BEA" : m.role === "Admin" ? "#4ADE80" : "#8E8E96", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>{m.role}</span></div>

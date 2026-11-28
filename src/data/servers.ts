@@ -36,7 +36,7 @@ const DESIGN: Server[] = [
 
 export const exampleServers: Server[] = DESIGN.map((s) => ({ ...s, example: true, live: true }));
 
-export type ApiServer = { id: string; name: string; slug: string; accent: string; logo: string | null; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number; tags: string[]; description: string; createdAt: number; owner?: string; staff?: { name: string; role: string; avatar: string | null }[] };
+export type ApiServer = { id: string; name: string; slug: string; accent: string; logo: string | null; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number; tags: string[]; description: string; createdAt: number; verified?: boolean; owner?: string; leaderboards?: Record<string, { name: string; value: number }[]>; staff?: { name: string; role: string; avatar: string | null }[] };
 
 /** Connected servers from the API, shaped like list entries. */
 export async function loadRealServers(): Promise<Server[]> {
@@ -47,7 +47,7 @@ export async function loadRealServers(): Promise<Server[]> {
     name: s.name, logo: s.logo ?? undefined, accent: s.accent,
     cover: i % 2 ? day : night, coverPos: i % 2 ? "60% 40%" : "center 60%",
     slug: s.slug, tags: s.tags ?? [], version: s.version?.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? "Java",
-    online: s.playersOnline, players: null, live: s.online,
+    online: s.playersOnline, players: null, live: s.online, verified: !!s.verified,
     ip: s.gameAddress ?? `${s.slug}.playmn.app`,
   }));
 }
