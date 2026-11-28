@@ -70,6 +70,13 @@ function Layout() {
   const [site, setSite] = useState<Site | null>(null);
   const [missing, setMissing] = useState(false);
   useEffect(() => { api<{ site: Site }>(`/site/${slug}`).then((x) => { setSite(x.site); document.title = x.site.name; }).catch(() => setMissing(true)); }, [slug]);
+  // The server's logo is the tab icon on its site; Playmn's comes back when you leave.
+  useEffect(() => {
+    if (!site?.logo) return;
+    const link = document.querySelector<HTMLLinkElement>("link[rel~='icon']") ?? Object.assign(document.head.appendChild(document.createElement("link")), { rel: "icon" });
+    const before = link.href; link.href = site.logo;
+    return () => { link.href = before; };
+  }, [site?.logo]);
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   const [copied, copy] = useCopy(site ? ipOf(site) : "");
   if (missing) return <div style={{minHeight: "100vh", background: "#0A0A0B", color: "#8E8E96", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "Inter, system-ui, sans-serif", flexDirection: "column", gap: "12px"}}><div style={{fontSize: "22px", color: "#EDEDEF", fontWeight: "700"}}>{"This server's site isn't here"}</div><Link to="/" style={{color: "#4F5BEA"}}>{"Browse Playmn servers"}</Link></div>;
@@ -429,7 +436,7 @@ function AdminReports() {
 
 function AdminBranding() {
   const site = useSite();
-  return <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}><div className="site-pad" style={{padding: "12px 28px 28px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}><BrandingEditor serverId={site.id} serverName={site.name} /></div></main>;
+  return <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}><AdminHeader title="Branding" /><div className="site-pad" style={{padding: "8px 28px 28px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}><BrandingEditor serverId={site.id} serverName={site.name} /></div></main>;
 }
 
 export default function ServerSite() {
