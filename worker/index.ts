@@ -6,6 +6,9 @@ interface Env {
   /** Discord application (OAuth2). The secret is a Cloudflare secret, not a var. */
   DISCORD_CLIENT_ID?: string;
   DISCORD_CLIENT_SECRET?: string;
+  /** wire.mn payment gateway (Cloudflare secrets): project secret key sk_live_… and webhook signing secret whsec_…. */
+  WIRE_API_KEY?: string;
+  WIRE_WEBHOOK_SECRET?: string;
 }
 
 type User = { id: string; name: string };
@@ -372,7 +375,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ announcement: a?.on && a.text ? { text: a.text, at: a.at } : null });
   }
   if (path === "/plans" && method === "GET") return json({ plans: await getPlans(env) });
-  if (path.startsWith("/billing")) return billing(req, env, user, path, method);
+  if (path === "/wire/webhook" && method === "POST") return wireWebhook(req, env);
+  if (path.startsWith("/billing")) return billing(req, env, user, path, method, url);
   if (path.startsWith("/admin/")) return admin(req, env, user, path, method, url);
 
   if (path === "/reports" && method === "POST") {
@@ -433,7 +437,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const taken = await env.DB.prepare("SELECT 1 FROM servers WHERE slug = ?").bind(slug).first();
       if (taken) return fail(409, `${slug}.playmn.app is taken. Try another name.`);
       const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM servers WHERE owner_id = ?").bind(user.id).first<{ n: number }>();
-      if ((count?.n ?? 0) >= 10) return fail(400, "You can have up to 10 servers.");
+      const plan = await userPlan(env, user.id);
+      if ((count?.n ?? 0) >= plan.limits.servers) return fail(403, `Your ${PLAN_NAME[plan.key]} plan allows ${plan.limits.servers} server${plan.limits.servers > 1 ? "s" : ""}. Upgrade in Billing to add more.`);
       const logo = validLogo(b?.logo);
       if (logo === false) return fail(400, "Logos must be PNG, JPG or WebP under 200 KB.");
       const server = { id: id(), name, slug, accent: validAccent(b?.accent), logo };
@@ -596,7 +601,10 @@ async function team(req: Request, env: Env, owner: User, path: string, method: s
     if (!member) return fail(404, `No Playmn account for "${who}". They need to sign in to Playmn once first.`);
     if (member.id === owner.id) return fail(400, "You're the owner already.");
     const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM team_members WHERE owner_id = ?").bind(owner.id).first<{ n: number }>();
-    if ((count?.n ?? 0) >= 50) return fail(400, "Teams can have up to 50 people.");
+    const existing = await env.DB.prepare("SELECT 1 FROM team_members WHERE owner_id = ? AND user_id = ?").bind(owner.id, member.id).first();
+    const plan = await userPlan(env, owner.id);
+    // Seats include the owner.
+    if (!existing && (count?.n ?? 0) + 1 >= plan.limits.seats) return fail(403, `Your ${PLAN_NAME[plan.key]} plan has ${plan.limits.seats} staff seats (you included). Upgrade in Billing for more.`);
     await env.DB.prepare("INSERT INTO team_members (owner_id, user_id, role, server_id, added_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(owner_id, user_id) DO UPDATE SET role = excluded.role, server_id = excluded.server_id")
       .bind(owner.id, member.id, b!.role, b?.serverId || null, now()).run();
     const where = b?.serverId ? (await env.DB.prepare("SELECT name FROM servers WHERE id = ?").bind(b.serverId).first<{ name: string }>())?.name : "all their servers";
@@ -1259,13 +1267,24 @@ async function putSetting(env: Env, key: string, value: unknown) {
   await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(key, JSON.stringify(value), now()).run();
 }
 type Plan = { price: number; fee: number; domain: boolean; seats: number; servers: number; storage: string };
-const DEFAULT_PLANS: Record<"free" | "pro", Plan> = {
+type PlanKey = "free" | "plus" | "pro";
+const PAID: PlanKey[] = ["plus", "pro"];
+const PLAN_NAME: Record<PlanKey, string> = { free: "Free", plus: "Plus", pro: "Pro" };
+const DEFAULT_PLANS: Record<PlanKey, Plan> = {
   free: { price: 0, fee: 5, domain: false, seats: 3, servers: 1, storage: "1 GB" },
+  plus: { price: 14900, fee: 2, domain: false, seats: 5, servers: 2, storage: "5 GB" },
   pro: { price: 29900, fee: 0, domain: true, seats: 10, servers: 5, storage: "10 GB" },
 };
 async function getPlans(env: Env) {
-  const saved = await getSetting<Partial<Record<"free" | "pro", Partial<Plan>>>>(env, "plans");
-  return { free: { ...DEFAULT_PLANS.free, ...saved?.free }, pro: { ...DEFAULT_PLANS.pro, ...saved?.pro } };
+  const saved = await getSetting<Partial<Record<PlanKey, Partial<Plan>>>>(env, "plans");
+  return { free: { ...DEFAULT_PLANS.free, ...saved?.free }, plus: { ...DEFAULT_PLANS.plus, ...saved?.plus }, pro: { ...DEFAULT_PLANS.pro, ...saved?.pro } };
+}
+/** The plan an owner has right now (paid plans lapse to Free when plan_until passes). */
+async function userPlan(env: Env, userId: string) {
+  const u = await env.DB.prepare("SELECT plan, plan_until FROM users WHERE id = ?").bind(userId).first<{ plan: string; plan_until: number | null }>();
+  const active = !!u && PAID.includes(u.plan as PlanKey) && (!u.plan_until || u.plan_until > now());
+  const key: PlanKey = active ? (u!.plan as PlanKey) : "free";
+  return { key, until: active ? u!.plan_until : null, limits: (await getPlans(env))[key] };
 }
 type BankAccount = { bank: string; account: string; iban: string; holder: string };
 const BANKS = ["Khan Bank", "Golomt Bank", "TDB (Trade and Development Bank)", "XacBank", "State Bank", "Capitron Bank", "Bogd Bank", "Arig Bank", "Transport and Development Bank", "M Bank", "National Investment Bank", "Chinggis Khaan Bank"];
@@ -1284,11 +1303,10 @@ function cleanBank(b: Partial<BankAccount> | null): BankAccount | string {
 const invoiceOut = (i: { id: string; number: number; item: string; months: number; amount: number; method: string; status: string; created_at: number; paid_at: number | null }) =>
   ({ id: i.id, number: `PX-${i.number}`, item: i.item, months: i.months, amount: i.amount, method: i.method, status: i.status, createdAt: i.created_at, paidAt: i.paid_at });
 
-async function billing(req: Request, env: Env, user: User | null, path: string, method: string): Promise<Response> {
+async function billing(req: Request, env: Env, user: User | null, path: string, method: string, url: URL): Promise<Response> {
   if (!user) return fail(401, "Sign in first.");
   if (path === "/billing" && method === "GET") {
-    const u = await env.DB.prepare("SELECT plan, plan_until FROM users WHERE id = ?").bind(user.id).first<{ plan: string; plan_until: number | null }>();
-    const pro = u?.plan === "pro" && (!u.plan_until || u.plan_until > now());
+    const cur = await userPlan(env, user.id);
     const [{ results: invoices }, payout, servers, seats, playmnBank] = await Promise.all([
       env.DB.prepare("SELECT * FROM invoices WHERE user_id = ? ORDER BY created_at DESC LIMIT 24").bind(user.id).all<Parameters<typeof invoiceOut>[0]>(),
       env.DB.prepare("SELECT bank, account, iban, holder FROM payout_accounts WHERE user_id = ?").bind(user.id).first<BankAccount>(),
@@ -1296,22 +1314,50 @@ async function billing(req: Request, env: Env, user: User | null, path: string, 
       env.DB.prepare("SELECT COUNT(*) AS n FROM team_members WHERE owner_id = ?").bind(user.id).first<{ n: number }>(),
       getSetting<BankAccount>(env, "playmn_bank"),
     ]);
-    return json({ plan: pro ? "pro" : "free", planUntil: pro ? u!.plan_until : null, plans: await getPlans(env), invoices: invoices.map(invoiceOut), payout, banks: BANKS,
-      usage: { servers: servers?.n ?? 0, seats: (seats?.n ?? 0) + 1 }, payTo: playmnBank });
+    return json({ plan: cur.key, planUntil: cur.until, plans: await getPlans(env), invoices: invoices.map(invoiceOut), payout, banks: BANKS,
+      usage: { servers: servers?.n ?? 0, seats: (seats?.n ?? 0) + 1 }, payTo: playmnBank, wire: !!env.WIRE_API_KEY });
   }
   if (path === "/billing/upgrade" && method === "POST") {
-    const b = await body<{ months?: number }>(req);
+    const b = await body<{ months?: number; plan?: string }>(req);
+    const want = (PAID.includes(b?.plan as PlanKey) ? b!.plan : "pro") as PlanKey;
+    const cur = await userPlan(env, user.id);
+    if (cur.key === "pro" && want === "plus") return fail(400, "You're on Pro until it ends. Plus can be bought after that.");
     const months = [1, 3, 12].includes(Number(b?.months)) ? Number(b!.months) : 1;
     const pending = await env.DB.prepare("SELECT id FROM invoices WHERE user_id = ? AND status = 'pending'").bind(user.id).first();
     if (pending) return fail(400, "You already have an invoice waiting. Pay or cancel it first.");
     const plans = await getPlans(env);
-    const amount = plans.pro.price * months;
-    if (amount <= 0) return fail(400, "Pro isn't priced yet. Try again later.");
+    const amount = plans[want].price * months;
+    if (amount <= 0) return fail(400, `${PLAN_NAME[want]} isn't priced yet. Try again later.`);
     const last = await env.DB.prepare("SELECT MAX(number) AS n FROM invoices").first<{ n: number | null }>();
     const inv = { id: id(), number: Math.max(1000, last?.n ?? 1000) + 1 };
-    await env.DB.prepare("INSERT INTO invoices (id, number, user_id, item, months, amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(inv.id, inv.number, user.id, `Pro plan · ${months} month${months > 1 ? "s" : ""}`, months, amount, now()).run();
+    await env.DB.prepare("INSERT INTO invoices (id, number, user_id, item, plan, months, amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(inv.id, inv.number, user.id, `${PLAN_NAME[want]} plan · ${months} month${months > 1 ? "s" : ""}`, want, months, amount, now()).run();
     return json({ id: inv.id, number: `PX-${inv.number}` }, 201);
+  }
+  // Pay an invoice through wire.mn hosted checkout (QR / bank apps).
+  const pay = path.match(/^\/billing\/invoices\/([\w-]+)\/(wire|check)$/);
+  if (pay && method === "POST") {
+    const i = await env.DB.prepare("SELECT * FROM invoices WHERE id = ? AND user_id = ?").bind(pay[1], user.id).first<InvoiceRow>();
+    if (!i) return fail(404, "Invoice not found.");
+    if (!env.WIRE_API_KEY) return fail(503, "Online payment isn't switched on yet. Pay by bank transfer.");
+    if (pay[2] === "check") {
+      // Back from checkout: ask wire.mn directly (works even before the webhook is set up).
+      if (i.status === "pending" && i.wire_intent) await settleFromWire(env, i.wire_intent);
+      const now2 = await env.DB.prepare("SELECT status FROM invoices WHERE id = ?").bind(i.id).first<{ status: string }>();
+      return json({ status: now2?.status });
+    }
+    if (i.status !== "pending") return fail(400, "This invoice isn't waiting for payment.");
+    try {
+      // A fresh intent each time: unpaid ones expire after an hour on wire.mn.
+      const attempt = Math.floor(now() / 600e3);
+      const pi = await wireApi<{ id: string }>(env, "POST", "/v1/payment_intents", { amount: i.amount, currency: "MNT", description: `Playmn ${i.item} · #PX-${i.number}`, metadata: { invoice: i.id, number: `PX-${i.number}` } }, `px-${i.number}-pi-${attempt}`);
+      const back = `${url.origin}/owner/billing?invoice=${i.id}`;
+      const cs = await wireApi<{ url: string }>(env, "POST", "/v1/checkout/sessions", { payment_intent: pi.id, success_url: back, cancel_url: back }, `px-${i.number}-cs-${attempt}`);
+      await env.DB.prepare("UPDATE invoices SET wire_intent = ?, method = 'wire' WHERE id = ?").bind(pi.id, i.id).run();
+      return json({ url: cs.url });
+    } catch (e) {
+      return fail(502, `wire.mn: ${(e as Error).message}`);
+    }
   }
   const cancel = path.match(/^\/billing\/invoices\/([\w-]+)\/cancel$/);
   if (cancel && method === "POST") {
@@ -1338,7 +1384,7 @@ async function adminMore(req: Request, env: Env, user: User, path: string, metho
     const month = new Date(); month.setUTCDate(1); month.setUTCHours(0, 0, 0, 0);
     const [{ results }, pro, newPro, revenue, pending, { results: payouts }] = await Promise.all([
       env.DB.prepare("SELECT i.*, u.name AS owner FROM invoices i JOIN users u ON u.id = i.user_id ORDER BY i.status = 'pending' DESC, i.created_at DESC LIMIT 200").all<Parameters<typeof invoiceOut>[0] & { owner: string }>(),
-      env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE plan = 'pro' AND (plan_until IS NULL OR plan_until > ?)").bind(now()).first<{ n: number }>(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE plan IN ('plus', 'pro') AND (plan_until IS NULL OR plan_until > ?)").bind(now()).first<{ n: number }>(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM invoices WHERE status = 'paid' AND paid_at >= ?").bind(month.getTime()).first<{ n: number }>(),
       env.DB.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM invoices WHERE status = 'paid' AND paid_at >= ?").bind(month.getTime()).first<{ n: number }>(),
       env.DB.prepare("SELECT COUNT(*) AS n FROM invoices WHERE status = 'pending'").first<{ n: number }>(),
@@ -1349,18 +1395,10 @@ async function adminMore(req: Request, env: Env, user: User, path: string, metho
   const inv = path.match(/^\/admin\/payments\/([\w-]+)$/);
   if (inv && method === "PATCH") {
     const b = await body<{ status?: string }>(req);
-    const i = await env.DB.prepare("SELECT * FROM invoices WHERE id = ?").bind(inv[1]).first<{ id: string; user_id: string; months: number; status: string; number: number }>();
+    const i = await env.DB.prepare("SELECT * FROM invoices WHERE id = ?").bind(inv[1]).first<{ id: string; user_id: string; months: number; status: string; number: number; plan: PlanKey }>();
     if (!i) return fail(404, "Invoice not found.");
     if (b?.status === "paid" && i.status === "pending") {
-      // Extend Pro from whichever is later: now or the current end.
-      const u = await env.DB.prepare("SELECT plan, plan_until FROM users WHERE id = ?").bind(i.user_id).first<{ plan: string; plan_until: number | null }>();
-      const from = u?.plan === "pro" && u.plan_until && u.plan_until > now() ? u.plan_until : now();
-      const until = from + i.months * 30 * 864e5;
-      await env.DB.batch([
-        env.DB.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, handled_by = ? WHERE id = ?").bind(now(), user.id, i.id),
-        env.DB.prepare("UPDATE users SET plan = 'pro', plan_until = ? WHERE id = ?").bind(until, i.user_id),
-      ]);
-      await notify(env, i.user_id, user.id, { category: "Servers", title: `Payment received for #PX-${i.number}`, detail: `Pro is on until ${new Date(until).toISOString().slice(0, 10)}.`, link: "/owner/billing" });
+      await markInvoicePaid(env, i.id, user.id);
       return json({ ok: true });
     }
     if (b?.status === "cancelled" && i.status === "pending") {
@@ -1380,7 +1418,7 @@ async function adminMore(req: Request, env: Env, user: User, path: string, metho
         domain: !!(p?.domain ?? d.domain), seats: Math.max(1, Math.min(500, Math.round(Number(p?.seats ?? d.seats)) || 1)),
         servers: Math.max(1, Math.min(100, Math.round(Number(p?.servers ?? d.servers)) || 1)), storage: String(p?.storage ?? d.storage).slice(0, 20),
       });
-      await putSetting(env, "plans", { free: clean(b.plans.free, DEFAULT_PLANS.free), pro: clean(b.plans.pro, DEFAULT_PLANS.pro) });
+      await putSetting(env, "plans", { free: clean(b.plans.free, DEFAULT_PLANS.free), plus: clean(b.plans.plus, DEFAULT_PLANS.plus), pro: clean(b.plans.pro, DEFAULT_PLANS.pro) });
     }
     if (b?.bank !== undefined) {
       if (b.bank === null) await env.DB.prepare("DELETE FROM settings WHERE key = 'playmn_bank'").run();
@@ -1417,4 +1455,54 @@ async function adminMore(req: Request, env: Env, user: User, path: string, metho
     return json({ ok: true });
   }
   return fail(404, "Not found.");
+}
+
+// ---------- wire.mn ----------
+type InvoiceRow = { id: string; number: number; user_id: string; item: string; plan: PlanKey; months: number; amount: number; status: string; wire_intent: string | null };
+/** Turns the plan on for a pending invoice. Same plan extends from its current end; a different plan starts now. Safe to call twice. */
+async function markInvoicePaid(env: Env, invoiceId: string, handledBy: string | null) {
+  const i = await env.DB.prepare("SELECT * FROM invoices WHERE id = ?").bind(invoiceId).first<InvoiceRow>();
+  if (!i || i.status !== "pending") return false;
+  const cur = await userPlan(env, i.user_id);
+  const from = cur.key === i.plan && cur.until ? cur.until : now();
+  const until = from + i.months * 30 * 864e5;
+  const res = await env.DB.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, handled_by = ? WHERE id = ? AND status = 'pending'").bind(now(), handledBy, i.id).run();
+  if (!res.meta.changes) return false; // someone else (webhook vs. check) got there first
+  await env.DB.prepare("UPDATE users SET plan = ?, plan_until = ? WHERE id = ?").bind(i.plan, until, i.user_id).run();
+  await notify(env, i.user_id, handledBy, { category: "Servers", title: `Payment received for #PX-${i.number}`, detail: `${PLAN_NAME[i.plan]} is on until ${new Date(until).toISOString().slice(0, 10)}.`, link: "/owner/billing" });
+  return true;
+}
+async function wireApi<T>(env: Env, method: "GET" | "POST", path: string, payload?: unknown, idempotencyKey?: string): Promise<T> {
+  const headers: Record<string, string> = { authorization: `Bearer ${env.WIRE_API_KEY}`, "content-type": "application/json" };
+  if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
+  const res = await fetch(`https://api.wire.mn${path}`, { method, headers, body: payload ? JSON.stringify(payload) : undefined });
+  const data = (await res.json().catch(() => ({}))) as { error?: { message?: string; code?: string } } & T;
+  if (!res.ok) throw new Error(data.error?.message ?? data.error?.code ?? `HTTP ${res.status}`);
+  return data;
+}
+/** Asks wire.mn for an intent's real status and settles the matching invoice if it's paid in full. */
+async function settleFromWire(env: Env, intentId: string) {
+  if (!/^pi_\w+$/.test(intentId)) return;
+  const pi = await wireApi<{ id: string; status: string; amount: number; currency: string }>(env, "GET", `/v1/payment_intents/${intentId}`).catch(() => null);
+  if (!pi || pi.status !== "succeeded" || pi.currency !== "MNT") return;
+  const i = await env.DB.prepare("SELECT id, amount FROM invoices WHERE wire_intent = ? AND status = 'pending'").bind(pi.id).first<{ id: string; amount: number }>();
+  if (i && pi.amount >= i.amount) await markInvoicePaid(env, i.id, null);
+}
+async function wireWebhook(req: Request, env: Env): Promise<Response> {
+  if (!env.WIRE_WEBHOOK_SECRET) return fail(503, "Webhook not configured.");
+  const raw = await req.text();
+  const sig = req.headers.get("WirePayment-Signature") ?? "";
+  const t = sig.match(/(?:^|,)t=(\d+)/)?.[1], v1 = sig.match(/(?:^|,)v1=([0-9a-f]+)/)?.[1];
+  if (!t || !v1 || Math.abs(Date.now() / 1000 - Number(t)) > 300) return fail(400, "Bad signature.");
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(env.WIRE_WEBHOOK_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = hex(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${t}.${raw}`))));
+  if (!timingSafeEqual(mac, v1)) return fail(400, "Bad signature.");
+  let event: { type?: string; data?: { id?: string } } = {};
+  try { event = JSON.parse(raw); } catch { return fail(400, "Bad JSON."); }
+  // The endpoint verification ping and other events just get a 2xx.
+  if (event.type === "payment_intent.succeeded" && event.data?.id) {
+    // Don't trust the payload alone: confirm the amount and status with wire.mn's API.
+    await settleFromWire(env, event.data.id);
+  }
+  return json({ received: true });
 }
