@@ -1,17 +1,15 @@
 // A real server's own website at /s/<slug>, in the design's Cubiq template, branded by the owner (Owner → Branding).
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useOutletContext, useParams, Outlet } from "react-router-dom";
-import { Leaderboard } from "../components/leaderboards";
-import { LiveChat } from "../components/live-chat";
-import { eventWhen } from "../data/events";
-import { seasonDates } from "../data/seasons";
 import { api } from "../lib/api";
 import StorePage from "../screens/StorePage";
 import { BrandingEditor } from "../screens/OwnerBranding";
+import { Blocks, defaultLayout, type Block } from "./blocks";
+import SiteEditor from "./SiteEditor";
 import { loginPath, useSession } from "../lib/session";
 
 export type Site = {
-  id: string;
+  id: string; layout?: { blocks: Block[] } | null;
   name: string; slug: string; logo: string | null; accent: string; gameAddress: string | null; version: string | null; online: boolean; playersOnline: number; description: string;
   verified: boolean; safe: boolean; owner: string; banner: string; peak7d: number; tags: string[];
   brand: { tagline: string; discord: string; website: string; bedrockPort: number | null; footer: string; rounded: boolean; rules: { title: string; text: string }[]; punishments: { when: string; what: string }[] };
@@ -21,7 +19,6 @@ export type Site = {
   seasons: { id: string; name: string; mode: string; status: string; startsAt: number | null; endsAt: number | null; openEnded: boolean; rewards: string }[];
   leaderboards: Record<string, { name: string; value: number }[]>;
 };
-const mnt = (n: number) => `₮${n.toLocaleString("en-US")}`;
 const useSite = () => useOutletContext<Site>();
 const r = (site: Site, px: number) => (site.brand.rounded ? `${px}px` : `${Math.min(4, px)}px`);
 const ICON: Record<string, ReactNode> = {
@@ -82,57 +79,7 @@ function Layout() {
 
 function Home() {
   const site = useSite();
-  const ip = site.gameAddress ?? `${site.slug}.playmn.app`;
-  const box: CSSProperties = {padding: "20px", borderRadius: r(site, 16), background: "#121214"};
-  return (
-    <div style={{display: "flex", flexDirection: "column", gap: "24px"}}>
-      <section style={{position: "relative", minHeight: "320px", borderRadius: r(site, 20), overflow: "hidden", display: "flex", alignItems: "flex-end", padding: "32px"}}>
-        <img src={site.banner} alt="" aria-hidden="true" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />
-        <div style={{position: "absolute", inset: "0", background: "linear-gradient(0deg, rgba(10,10,11,.95), rgba(10,10,11,.25) 70%)"}} />
-        <div style={{position: "relative", flex: "1", display: "flex", alignItems: "flex-end", gap: "20px", flexWrap: "wrap"}}>
-          <div style={{flex: "1", minWidth: "240px"}}>
-            <div style={{display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: site.online ? "#4ADE80" : "#8E8E96"}}><span style={{width: "8px", height: "8px", borderRadius: "50%", background: site.online ? "#4ADE80" : "#8E8E96"}} />{site.online ? `Online · ${site.playersOnline} playing${site.version ? ` · ${site.version}` : ""}` : "Offline right now"}</div>
-            <h1 style={{margin: "8px 0 0", fontSize: "clamp(30px, 8vw, 56px)", fontWeight: "900", letterSpacing: "-0.03em", lineHeight: "1", textTransform: "uppercase", overflowWrap: "anywhere"}}>{site.name}</h1>
-            {site.brand.tagline && <div style={{marginTop: "10px", fontSize: "16px", color: "#C9C9D1"}}>{site.brand.tagline}</div>}
-          </div>
-          <div style={{display: "flex", alignItems: "center", gap: "10px", padding: "8px 8px 8px 16px", borderRadius: r(site, 14), background: "rgba(10,10,11,.75)", backdropFilter: "blur(8px)"}}>
-            <span><div style={{fontSize: "11px", color: "#8E8E96"}}>{"SERVER IP"}</div><div style={{fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: "15px"}}>{ip}</div></span>
-            <CopyIp ip={ip} accent={site.accent} style={{borderRadius: r(site, 10)}} />
-          </div>
-        </div>
-      </section>
-      <div className="server-stats" style={{display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "14px"}}>
-        {([["Players online", site.online ? String(site.playersOnline) : "0", site.online ? "right now" : "offline"], ["Peak this week", String(site.peak7d), "players"], ["Version", site.version?.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? "Java", site.brand.bedrockPort ? `Bedrock port ${site.brand.bedrockPort}` : "Java edition"], ["Staff", String(site.staff.length), "on the team"]] as const).map(([k, v, sub]) => (
-          <div key={k} style={{padding: "18px 0 0", borderTop: "1px solid #19191C"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{k}</span><div style={{marginTop: "8px", fontSize: "26px", fontWeight: "700"}}>{v}</div><div style={{marginTop: "4px", fontSize: "12px", color: "#8E8E96"}}>{sub}</div></div>))}
-      </div>
-      <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 360px", gap: "24px", alignItems: "start"}}>
-        <div style={{display: "flex", flexDirection: "column", gap: "24px", minWidth: "0"}}>
-          <section style={box}><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "10px"}}>{`About ${site.name}`}</div><div style={{fontSize: "14px", lineHeight: "1.6", color: "#C9C9D1", whiteSpace: "pre-wrap"}}>{site.description || `${site.name} is on Playmn. Jump in with the IP above.`}</div>
-            {site.tags.length > 0 && <div style={{marginTop: "12px", display: "flex", gap: "6px", flexWrap: "wrap"}}>{site.tags.map((t) => <span key={t} style={{height: "26px", padding: "0 10px", borderRadius: r(site, 8), background: "#19191C", fontSize: "12px", color: "#C9C9D1", display: "inline-flex", alignItems: "center"}}>{t}</span>)}</div>}</section>
-          {site.items.length > 0 && <section>
-            <div style={{display: "flex", alignItems: "baseline", marginBottom: "12px"}}><span style={{flex: "1", fontSize: "18px", fontWeight: "700"}}>{"Store"}</span><Link to={`/s/${site.slug}/store`} style={{fontSize: "13px"}}>{"See all"}</Link></div>
-            <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "12px"}}>{site.items.map((i) => (
-              <Link key={i.id} to={`/s/${site.slug}/store`} style={{padding: "16px", borderRadius: r(site, 14), background: `linear-gradient(160deg, ${i.color}26, #121214 60%)`, boxShadow: "inset 0 0 0 1px #222226", color: "#EDEDEF", textDecoration: "none", display: "flex", flexDirection: "column", gap: "6px"}}>
-                <span style={{fontSize: "12px", color: "#8E8E96"}}>{i.category}</span><span style={{fontSize: "18px", fontWeight: "800", color: i.color}}>{i.name}</span><span style={{fontSize: "16px", fontWeight: "700"}}>{mnt(i.price)}</span>
-              </Link>))}</div>
-          </section>}
-          {(site.events.length > 0 || site.seasons.length > 0) && <section style={box}>
-            <div style={{fontSize: "16px", fontWeight: "600", marginBottom: "6px"}}>{"Events & seasons"}</div>
-            {site.events.map((e) => <Link key={e.id} to="/events" style={{display: "flex", gap: "12px", padding: "12px 0", borderTop: "1px solid #19191C", color: "#EDEDEF", textDecoration: "none", fontSize: "14px"}}><span style={{flex: "1"}}>{`🏆 ${e.name}`}<div style={{fontSize: "12px", color: "#8E8E96"}}>{`${e.teamSize} · ${e.match}`}</div></span><span style={{fontSize: "13px", color: e.winner ? "#F59E0B" : site.accent}}>{e.winner ? `Won by ${e.winner}` : eventWhen(e.startsAt)}</span></Link>)}
-            {site.seasons.map((s) => <Link key={s.id} to="/season" style={{display: "flex", gap: "12px", padding: "12px 0", borderTop: "1px solid #19191C", color: "#EDEDEF", textDecoration: "none", fontSize: "14px"}}><span style={{flex: "1"}}>{`📅 ${s.name}`}<div style={{fontSize: "12px", color: "#8E8E96"}}>{[s.mode, s.rewards].filter(Boolean).join(" · ")}</div></span><span style={{fontSize: "13px", color: s.status === "Live" ? "#4ADE80" : "#8E8E96"}}>{s.status === "Live" ? "Live" : seasonDates({ ...s, serverId: "", server: "", resets: [], onCalendar: true, status: s.status as "Live" })}</span></Link>)}
-          </section>}
-          <LiveChat slug={site.slug} />
-        </div>
-        <div className="side-col" style={{display: "flex", flexDirection: "column", gap: "24px", minWidth: "0"}}>
-          {Object.entries(site.leaderboards).map(([b, rows]) => <div key={b} style={box}><Leaderboard board={b} rows={rows} /></div>)}
-          <div style={box}>
-            <div style={{fontSize: "16px", fontWeight: "600", marginBottom: "6px"}}>{"Staff"}</div>
-            {site.staff.map((m) => <Link key={m.name} to={`/u/${m.name}`} style={{display: "flex", alignItems: "center", gap: "10px", padding: "10px 0", borderTop: "1px solid #19191C", color: "#EDEDEF", textDecoration: "none", fontSize: "14px"}}><img src={`https://mc-heads.net/avatar/${encodeURIComponent(m.name)}/24`} alt="" width="24" height="24" style={{borderRadius: "4px", imageRendering: "pixelated"}} /><span style={{flex: "1"}}>{m.name}</span><span style={{fontSize: "12px", color: m.role === "Owner" ? site.accent : "#8E8E96"}}>{m.role}</span></Link>)}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+  return <Blocks blocks={site.layout?.blocks ?? defaultLayout(site)} site={site} />;
 }
 
 function Rules() {
@@ -211,6 +158,7 @@ function AdminLayout() {
         </Link>
         {item(`/s/${slug}/admin`, "Dashboard", true)}
         {item("/owner/store", "Store")}{item("/owner/billing", "Payments")}{item("/owner/team", "Staff")}
+        {item(`/s/${slug}/admin/editor`, "Site editor")}
         {item(`/s/${slug}/admin/branding`, "Branding")}
         {item("/owner/network", "Settings")}
         <Link to={`/s/${slug}`} style={{marginTop: "auto", height: "38px", padding: "0 12px", borderRadius: "8px", display: "flex", alignItems: "center", fontSize: "14px", color: "#8E8E96", textDecoration: "none"}}>{"← Back to site"}</Link>
@@ -231,7 +179,7 @@ function AdminDashboard() {
           <div key={k} style={{padding: "20px 0 0", borderTop: "1px solid #19191C"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{k}</span><div style={{marginTop: "10px", fontSize: "28px", fontWeight: "700"}}>{v}</div></div>))}
       </div>
       <div className="card-grid" style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "14px"}}>
-        {([[`/s/${site.slug}/admin/branding`, "Branding", "Logo, colours, banner, links and rules for this site"], ["/owner/store", "Store", "Items, orders and sales"], ["/owner/team", "Staff", "Who helps run the server"], ["/owner/events", "Events", "Cups and brackets"], ["/owner/stats", "Stats", "Players online, leaderboards, achievements"], [`/s/${site.slug}`, "View site", "See it as players do"]] as const).map(([to, t, x]) => (
+        {([[`/s/${site.slug}/admin/editor`, "Site editor", "Build your home page from blocks"], [`/s/${site.slug}/admin/branding`, "Branding", "Logo, colours, banner, links and rules for this site"], ["/owner/store", "Store", "Items, orders and sales"], ["/owner/team", "Staff", "Who helps run the server"], ["/owner/events", "Events", "Cups and brackets"], ["/owner/stats", "Stats", "Players online, leaderboards, achievements"], [`/s/${site.slug}`, "View site", "See it as players do"]] as const).map(([to, t, x]) => (
           <Link key={t} to={to} style={card}><span style={{fontSize: "16px", fontWeight: "600"}}>{t}</span><span style={{fontSize: "13px", color: "#8E8E96"}}>{x}</span></Link>))}
       </div>
     </main>
@@ -249,6 +197,7 @@ export default function ServerSite() {
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminDashboard />} />
         <Route path="branding" element={<AdminBranding />} />
+        <Route path="editor" element={<SiteEditor />} />
         <Route path="*" element={<AdminDashboard />} />
       </Route>
       <Route element={<Layout />}>

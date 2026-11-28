@@ -439,6 +439,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path === "/owner/chat") return ownerChat(req, env, user, method, url);
     if (path === "/owner/ranked") return ownerRanked(req, env, user, method, url);
     if (path === "/owner/branding") return ownerBranding(req, env, user, method, url);
+    if (path === "/owner/layout" && method === "PUT") return ownerLayout(req, env, user, url);
     if (path === "/owner/network" || path === "/owner/safety") return ownerNetwork(req, env, user, path, method, url);
     if (path.startsWith("/owner/achievements")) return ownerAchievements(req, env, user, path, method, url);
     const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
@@ -2335,8 +2336,8 @@ const BANNER_PRESETS = ["/blob/7a8e310191519f54957ac5f25b177bbd.jpg", "/blob/4c3
 const cleanUrl = (u: unknown, hosts?: RegExp) => { const v = String(u ?? "").trim().slice(0, 200); if (!v) return ""; try { const x = new URL(v.startsWith("http") ? v : `https://${v}`); return x.protocol === "https:" && (!hosts || hosts.test(x.hostname)) ? x.toString() : ""; } catch { return ""; } };
 
 async function siteData(env: Env, slug: string) {
-  const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, s.brand, s.banner, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL AND s.suspended_at IS NULL`)
-    .bind(slug).first<ServerRow & { brand: string; banner: string | null; owner: string }>();
+  const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, s.brand, s.banner, s.layout, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL AND s.suspended_at IS NULL`)
+    .bind(slug).first<ServerRow & { brand: string; banner: string | null; layout: string | null; owner: string }>();
   if (!row) return fail(404, "Server not found.");
   const brand = parse(row.brand, BRAND_DEFAULTS);
   const [{ results: staff }, { results: items }, { results: events }, { results: seasons }, peak] = await Promise.all([
@@ -2347,7 +2348,7 @@ async function siteData(env: Env, slug: string) {
     env.DB.prepare("SELECT MAX(peak) AS n FROM server_history WHERE server_id = ? AND hour > ?").bind(row.id, now() - 7 * 864e5).first<{ n: number | null }>(),
   ]);
   return json({ site: {
-    ...publicServer(row), owner: row.owner, brand, banner: bannerUrl(row.slug, row.banner), peak7d: peak?.n ?? 0,
+    ...publicServer(row), owner: row.owner, brand, banner: bannerUrl(row.slug, row.banner), layout: (() => { try { return row.layout ? JSON.parse(row.layout) : null; } catch { return null; } })(), peak7d: peak?.n ?? 0,
     staff: [{ name: row.owner, role: "Owner" }, ...staff.map((m) => ({ name: m.name, role: m.role }))],
     items: items.map((i) => itemOut(i)), events: events.map(eventOut), seasons: seasons.map(seasonOut),
     leaderboards: await leaderboards(env, row.id, row.boards, 5),
@@ -2386,4 +2387,37 @@ async function ownerBranding(req: Request, env: Env, user: User, method: string,
   const fresh = await env.DB.prepare("SELECT slug, brand, banner, accent, logo, description, game_address FROM servers WHERE id = ?").bind(srv.id).first<{ slug: string; brand: string; banner: string | null; accent: string; logo: string | null; description: string; game_address: string | null }>();
   return json({ brand: parse(fresh!.brand, BRAND_DEFAULTS), banner: bannerUrl(fresh!.slug, fresh!.banner), presets: BANNER_PRESETS, accent: fresh!.accent, logo: fresh!.logo,
     description: fresh!.description, address: fresh!.game_address ?? `${fresh!.slug}.playmn.app`, slug: fresh!.slug });
+}
+
+// ---------- Site editor ----------
+const BLOCK_TYPES = ["hero", "stats", "features", "news", "text", "store", "leaderboards", "events", "staff", "discord", "faq", "chat"];
+/** Keeps only known block types and plain, length-limited values (strings, numbers, booleans, short lists of those). */
+function cleanBlock(b: unknown): { id: string; type: string; hidden?: string; props: Record<string, unknown> } | null {
+  if (!b || typeof b !== "object") return null;
+  const o = b as { id?: unknown; type?: unknown; hidden?: unknown; props?: unknown };
+  if (!BLOCK_TYPES.includes(String(o.type))) return null;
+  const val = (v: unknown, depth = 0): unknown => {
+    if (typeof v === "string") return v.slice(0, 600);
+    if (typeof v === "number" && Number.isFinite(v)) return Math.max(-1e6, Math.min(1e6, v));
+    if (typeof v === "boolean") return v;
+    // Block props → lists (features, FAQ…) → their items: three levels at most.
+    if (Array.isArray(v) && depth < 3) return v.slice(0, 12).map((x) => val(x, depth + 1)).filter((x) => x !== undefined);
+    if (v && typeof v === "object" && depth < 3) return Object.fromEntries(Object.entries(v).slice(0, 12).filter(([k]) => /^\w{1,24}$/.test(k)).map(([k, x]) => [k, val(x, depth + 1)]));
+    return undefined;
+  };
+  const props = (val(o.props ?? {}) ?? {}) as Record<string, unknown>;
+  // Images: only the server's own banner, the presets, or http(s) URLs.
+  if (typeof props.background === "string" && !/^(\/blob\/[\w.]+|\/api\/site\/[\w-]+\/banner(\?v=\d+)?|https:\/\/\S+)$/.test(props.background)) props.background = "";
+  return { id: String(o.id ?? crypto.randomUUID()).slice(0, 40), type: String(o.type), hidden: ["desktop", "phone"].includes(String(o.hidden)) ? String(o.hidden) : undefined, props };
+}
+async function ownerLayout(req: Request, env: Env, user: User, url: URL) {
+  const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(url.searchParams.get("server") ?? "", user.id).first<{ id: string }>();
+  if (!srv) return fail(404, "Server not found.");
+  const b = await body<{ blocks?: unknown[] | null }>(req);
+  if (b?.blocks === null) { await env.DB.prepare("UPDATE servers SET layout = NULL WHERE id = ?").bind(srv.id).run(); return json({ ok: true, layout: null }); }
+  const blocks = (Array.isArray(b?.blocks) ? b!.blocks : []).slice(0, 30).map(cleanBlock).filter(Boolean);
+  const raw = JSON.stringify({ blocks });
+  if (raw.length > 60_000) return fail(400, "That page is too big. Remove some blocks or text.");
+  await env.DB.prepare("UPDATE servers SET layout = ? WHERE id = ?").bind(raw, srv.id).run();
+  return json({ ok: true, layout: { blocks } });
 }
