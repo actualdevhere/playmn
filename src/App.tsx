@@ -45,6 +45,8 @@ const SupportPage = lazy(() => import("./screens/SupportPage"));
 const StorePage = lazy(() => import("./screens/StorePage"));
 const OrdersPage = lazy(() => import("./screens/OrdersPage"));
 const OwnerStore = lazy(() => import("./screens/OwnerStore"));
+const OwnerBranding = lazy(() => import("./screens/OwnerBranding"));
+const ServerSite = lazy(() => import("./site/ServerSite"));
 
 // Every board from the design, by name, for browsing the whole design.
 function AllPages() {
@@ -90,6 +92,7 @@ export default function App() {
           </Route>
           <Route element={<OwnerLayout />}>
             <Route path="/owner/store" element={<OwnerStore />} />
+            <Route path="/owner/branding" element={<OwnerBranding />} />
             {routes.filter((r) => r.layout === "owner").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
           {Object.entries(SIDEBAR_LAYOUTS).map(([name, Layout]) => (
@@ -98,6 +101,7 @@ export default function App() {
             </Route>
           ))}
           {routes.filter((r) => !r.layout).map(({ path, Page }) => <Route key={path} path={path} element={<div className="page-enter"><Page /></div>} />)}
+          <Route path="/s/:slug/*" element={<ServerSite />} />
           <Route path="/pages" element={<AllPages />} />
           <Route path="*" element={<AllPages />} />
         </Routes>

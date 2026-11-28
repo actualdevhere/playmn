@@ -379,6 +379,15 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (path === "/plans" && method === "GET") return json({ plans: await getPlans(env) });
   const rk = path.match(/^\/ranked\/(\w{2,10})$/);
   if (rk && method === "GET") return rankedLadder(env, user, rk[1]);
+  const sb = path.match(/^\/site\/([a-z0-9-]{1,30})\/banner$/);
+  if (sb && method === "GET") {
+    const r = await env.DB.prepare("SELECT banner FROM servers WHERE slug = ? AND suspended_at IS NULL").bind(sb[1]).first<{ banner: string | null }>();
+    const m = r?.banner?.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    if (!m) return fail(404, "No banner.");
+    return new Response(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { headers: { "content-type": m[1], "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" } });
+  }
+  const site = path.match(/^\/site\/([a-z0-9-]{1,30})$/);
+  if (site && method === "GET") return siteData(env, site[1]);
   const sc = path.match(/^\/servers\/([a-z0-9-]{1,30})\/chat$/);
   if (sc) return serverChat(req, env, user, sc[1], method, url);
   // Type-ahead: players (by Playmn or Discord name) and listed servers.
@@ -429,6 +438,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path.startsWith("/owner/discord")) return ownerDiscord(req, env, user, path, method, url);
     if (path === "/owner/chat") return ownerChat(req, env, user, method, url);
     if (path === "/owner/ranked") return ownerRanked(req, env, user, method, url);
+    if (path === "/owner/branding") return ownerBranding(req, env, user, method, url);
     if (path === "/owner/network" || path === "/owner/safety") return ownerNetwork(req, env, user, path, method, url);
     if (path.startsWith("/owner/achievements")) return ownerAchievements(req, env, user, path, method, url);
     const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
@@ -2310,4 +2320,70 @@ async function adminSafety(req: Request, env: Env, path: string, method: string)
     return json({ ok: true });
   }
   return fail(404, "Not found.");
+}
+
+// ---------- Server websites & branding (/s/<slug>) ----------
+type Brand = { tagline: string; discord: string; website: string; bedrockPort: number | null; footer: string; rounded: boolean; rules: { title: string; text: string }[]; punishments: { when: string; what: string }[] };
+const BRAND_DEFAULTS: Brand = {
+  tagline: "", discord: "", website: "", bedrockPort: null, footer: "", rounded: true,
+  rules: [{ title: "Be respectful", text: "No harassment or hate speech." }, { title: "No cheating", text: "No hacked clients, x-ray or exploits." }, { title: "Keep chat clean", text: "No spam or advertising." }, { title: "Listen to staff", text: "Appeals go to Discord." }],
+  punishments: [{ when: "First time", what: "Warning" }, { when: "Second time", what: "24 h mute or ban" }, { when: "Cheating or hate speech", what: "Permanent ban" }],
+};
+/** Uploaded banners are served from their own URL (cached); presets are static files. */
+const bannerUrl = (slug: string, banner: string | null) => (!banner ? BANNER_PRESETS[0] : banner.startsWith("data:") ? `/api/site/${slug}/banner?v=${banner.length}` : banner);
+const BANNER_PRESETS = ["/blob/7a8e310191519f54957ac5f25b177bbd.jpg", "/blob/4c3ab044d482a0e3b14c803ef4918413.jpg"];
+const cleanUrl = (u: unknown, hosts?: RegExp) => { const v = String(u ?? "").trim().slice(0, 200); if (!v) return ""; try { const x = new URL(v.startsWith("http") ? v : `https://${v}`); return x.protocol === "https:" && (!hosts || hosts.test(x.hostname)) ? x.toString() : ""; } catch { return ""; } };
+
+async function siteData(env: Env, slug: string) {
+  const row = await env.DB.prepare(`SELECT ${SERVER_COLS.split(", ").map((c) => "s." + c).join(", ")}, s.brand, s.banner, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id WHERE s.slug = ? AND s.connected_at IS NOT NULL AND s.suspended_at IS NULL`)
+    .bind(slug).first<ServerRow & { brand: string; banner: string | null; owner: string }>();
+  if (!row) return fail(404, "Server not found.");
+  const brand = parse(row.brand, BRAND_DEFAULTS);
+  const [{ results: staff }, { results: items }, { results: events }, { results: seasons }, peak] = await Promise.all([
+    env.DB.prepare(`SELECT u.name, u.discord_id, u.discord_avatar, t.role FROM team_members t JOIN users u ON u.id = t.user_id WHERE t.owner_id = (SELECT owner_id FROM servers WHERE id = ?) AND (t.server_id IS NULL OR t.server_id = ?)`).bind(row.id, row.id).all<{ name: string; discord_id: string | null; discord_avatar: string | null; role: string }>(),
+    env.DB.prepare("SELECT * FROM store_items WHERE server_id = ? AND active = 1 ORDER BY sort, price LIMIT 6").bind(row.id).all<ItemRow>(),
+    env.DB.prepare(`SELECT ${EVENT_COLS} FROM events e WHERE e.server_id = ? AND e.published = 1 AND (e.ended_at IS NULL OR e.ended_at > ?) ORDER BY e.starts_at LIMIT 4`).bind(row.id, now() - 864e5).all<EventRow>(),
+    env.DB.prepare(`SELECT ${SEASON_COLS} FROM seasons x WHERE x.server_id = ? AND x.announced = 1 ORDER BY x.created_at DESC LIMIT 3`).bind(row.id).all<SeasonRow>(),
+    env.DB.prepare("SELECT MAX(peak) AS n FROM server_history WHERE server_id = ? AND hour > ?").bind(row.id, now() - 7 * 864e5).first<{ n: number | null }>(),
+  ]);
+  return json({ site: {
+    ...publicServer(row), owner: row.owner, brand, banner: bannerUrl(row.slug, row.banner), peak7d: peak?.n ?? 0,
+    staff: [{ name: row.owner, role: "Owner" }, ...staff.map((m) => ({ name: m.name, role: m.role }))],
+    items: items.map((i) => itemOut(i)), events: events.map(eventOut), seasons: seasons.map(seasonOut),
+    leaderboards: await leaderboards(env, row.id, row.boards, 5),
+  } });
+}
+
+async function ownerBranding(req: Request, env: Env, user: User, method: string, url: URL) {
+  const srv = await env.DB.prepare("SELECT id, slug, brand, banner, accent, logo, description, game_address FROM servers WHERE id = ? AND owner_id = ?").bind(url.searchParams.get("server") ?? "", user.id)
+    .first<{ id: string; slug: string; brand: string; banner: string | null; accent: string; logo: string | null; description: string; game_address: string | null }>();
+  if (!srv) return fail(404, "Server not found.");
+  if (method === "PUT") {
+    const b = (await body<Partial<Brand> & { accent?: string; logo?: string | null; banner?: string | null; description?: string; address?: string }>(req)) ?? {};
+    const cur = parse(srv.brand, BRAND_DEFAULTS);
+    const next: Brand = {
+      tagline: String(b.tagline ?? cur.tagline).trim().slice(0, 80),
+      discord: b.discord === undefined ? cur.discord : cleanUrl(b.discord, /^(discord\.gg|discord\.com|www\.discord\.com)$/),
+      website: b.website === undefined ? cur.website : cleanUrl(b.website),
+      bedrockPort: b.bedrockPort === undefined ? cur.bedrockPort : Number(b.bedrockPort) >= 1 && Number(b.bedrockPort) <= 65535 ? Math.round(Number(b.bedrockPort)) : null,
+      footer: String(b.footer ?? cur.footer).trim().slice(0, 120),
+      rounded: b.rounded ?? cur.rounded,
+      rules: Array.isArray(b.rules) ? b.rules.slice(0, 20).map((x) => ({ title: String(x?.title ?? "").trim().slice(0, 60), text: String(x?.text ?? "").trim().slice(0, 240) })).filter((x) => x.title) : cur.rules,
+      punishments: Array.isArray(b.punishments) ? b.punishments.slice(0, 8).map((x) => ({ when: String(x?.when ?? "").trim().slice(0, 40), what: String(x?.what ?? "").trim().slice(0, 60) })).filter((x) => x.when) : cur.punishments,
+    };
+    let banner = srv.banner;
+    if (b.banner !== undefined) {
+      if (b.banner === null || BANNER_PRESETS.includes(String(b.banner))) banner = b.banner;
+      else if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(String(b.banner)) && String(b.banner).length <= 820_000) banner = String(b.banner);
+      else return fail(400, "Banner must be a JPG, PNG or WebP under 600 KB.");
+    }
+    let logo: string | null | false = srv.logo;
+    if (b.logo !== undefined) { logo = validLogo(b.logo); if (logo === false) return fail(400, "Logos must be PNG, JPG or WebP under 200 KB."); }
+    const address = b.address === undefined ? srv.game_address : String(b.address).trim().toLowerCase().replace(/[^a-z0-9.:-]/g, "").slice(0, 80) || null;
+    await env.DB.prepare("UPDATE servers SET brand = ?, banner = ?, accent = ?, logo = ?, description = ?, game_address = ? WHERE id = ?")
+      .bind(JSON.stringify(next), banner, b.accent && /^#[0-9a-f]{6}$/i.test(b.accent) ? b.accent.toUpperCase() : srv.accent, logo, b.description === undefined ? srv.description : String(b.description).trim().slice(0, 300), address, srv.id).run();
+  }
+  const fresh = await env.DB.prepare("SELECT slug, brand, banner, accent, logo, description, game_address FROM servers WHERE id = ?").bind(srv.id).first<{ slug: string; brand: string; banner: string | null; accent: string; logo: string | null; description: string; game_address: string | null }>();
+  return json({ brand: parse(fresh!.brand, BRAND_DEFAULTS), banner: bannerUrl(fresh!.slug, fresh!.banner), presets: BANNER_PRESETS, accent: fresh!.accent, logo: fresh!.logo,
+    description: fresh!.description, address: fresh!.game_address ?? `${fresh!.slug}.playmn.app`, slug: fresh!.slug });
 }
