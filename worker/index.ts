@@ -420,6 +420,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path.startsWith("/owner/seasons")) return ownerSeasons(req, env, user, path, method);
     if (path.startsWith("/owner/events")) return ownerEvents(req, env, user, path, method);
     if (path.startsWith("/owner/store")) return ownerStore(req, env, user, path, method, url);
+    if (path.startsWith("/owner/discord")) return ownerDiscord(req, env, user, path, method, url);
     const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
     if (hist && method === "GET") {
       const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(hist[1], user.id).first();
@@ -538,6 +539,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     for (const oid of ids) {
       const o = await env.DB.prepare("UPDATE store_orders SET status = 'delivered', delivered_at = ? WHERE id = ? AND server_id = ? AND status = 'paid' RETURNING buyer_id, item_name, number").bind(now(), oid, row.id).first<{ buyer_id: string | null; item_name: string; number: number }>();
       if (o?.buyer_id) await notify(env, o.buyer_id, null, { category: "Servers", title: `${o.item_name} delivered in game`, detail: `Order #ST-${o.number}`, link: "/orders" });
+      if (o) await postStoreToDiscord(env, row.id, oid);
     }
     return json({ ok: true });
   }
@@ -981,6 +983,7 @@ async function ownerSeasons(req: Request, env: Env, user: User, path: string, me
     const sid = id();
     await env.DB.prepare("INSERT INTO seasons (id, server_id, name, mode, starts_at, ends_at, open_ended, resets, rewards, on_calendar, announced, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(sid, b.serverId, f.name, f.mode, f.starts_at, f.ends_at, f.open_ended, f.resets, f.rewards, f.on_calendar, b.announce ? 1 : 0, now()).run();
+    if (b.announce) await postSeasonToDiscord(env, b.serverId!, f.name, f.mode, f.starts_at, f.rewards);
     return json({ id: sid }, 201);
   }
   const one = path.match(/^\/owner\/seasons\/([\w-]+)(\/end)?$/);
@@ -997,6 +1000,7 @@ async function ownerSeasons(req: Request, env: Env, user: User, path: string, me
     if (typeof f === "string") return fail(400, f);
     await env.DB.prepare("UPDATE seasons SET name = ?, mode = ?, starts_at = ?, ends_at = ?, open_ended = ?, resets = ?, rewards = ?, on_calendar = ?, announced = MAX(announced, ?) WHERE id = ?")
       .bind(f.name, f.mode, f.starts_at, f.ends_at, f.open_ended, f.resets, f.rewards, f.on_calendar, b.announce ? 1 : 0, row.id).run();
+    if (b.announce && !row.announced) await postSeasonToDiscord(env, row.server_id, f.name, f.mode, f.starts_at, f.rewards);
     return json({ ok: true });
   }
   if (method === "DELETE") {
@@ -1053,6 +1057,7 @@ async function ownerEvents(req: Request, env: Env, user: User, path: string, met
     const eid = id();
     await env.DB.prepare("INSERT INTO events (id, server_id, name, mode, format, players, match, team_size, signups_close, starts_at, min_tier, on_network, prizes, published, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(eid, b.serverId, f.name, f.mode, f.format, f.players, f.match, f.team_size, f.signups_close, f.starts_at, f.min_tier, f.on_network, f.prizes, b.publish ? 1 : 0, now()).run();
+    if (b.publish) await postEventToDiscord(env, b.serverId!, f.name, f.starts_at, `${f.team_size} · ${f.match} · ${f.format}`, JSON.parse(f.prizes) as string[]);
     return json({ id: eid }, 201);
   }
   const one = path.match(/^\/owner\/events\/([\w-]+)(\/end)?$/);
@@ -1069,6 +1074,7 @@ async function ownerEvents(req: Request, env: Env, user: User, path: string, met
     if (typeof f === "string") return fail(400, f);
     await env.DB.prepare("UPDATE events SET name = ?, mode = ?, format = ?, players = ?, match = ?, team_size = ?, signups_close = ?, starts_at = ?, min_tier = ?, on_network = ?, prizes = ?, published = MAX(published, ?) WHERE id = ?")
       .bind(f.name, f.mode, f.format, f.players, f.match, f.team_size, f.signups_close, f.starts_at, f.min_tier, f.on_network, f.prizes, b2.publish ? 1 : 0, row.id).run();
+    if (b2.publish && !row.published) await postEventToDiscord(env, row.server_id, f.name, f.starts_at, `${f.team_size} · ${f.match} · ${f.format}`, JSON.parse(f.prizes) as string[]);
     return json({ ok: true });
   }
   if (method === "DELETE") {
@@ -1675,6 +1681,77 @@ async function ownerStore(req: Request, env: Env, user: User, path: string, meth
     if (b?.status === "cancelled" && o.status === "pending") { await env.DB.prepare("UPDATE store_orders SET status = 'cancelled' WHERE id = ?").bind(o.id).run(); return json({ ok: true }); }
     if (b?.status === "redeliver" && o.status === "delivered") { await env.DB.prepare("UPDATE store_orders SET status = 'paid', delivered_at = NULL WHERE id = ?").bind(o.id).run(); return json({ ok: true }); }
     return fail(400, "That order can't change like that.");
+  }
+  return fail(404, "Not found.");
+}
+
+// ---------- Discord webhooks (per server) ----------
+const HOOK_KINDS = ["events", "seasons", "store"] as const;
+type HookKind = (typeof HOOK_KINDS)[number];
+const HOOK_RE = /^https:\/\/(?:(?:canary|ptb)\.)?discord(?:app)?\.com\/api\/webhooks\/(\d{5,25})\/([\w-]{20,100})$/;
+
+async function discordSend(url: string, payload: unknown) {
+  const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "Playmn", allowed_mentions: { parse: [] }, ...(payload as object) }) });
+  return res.ok;
+}
+/** Posts to a server's channel for this kind, if the owner connected one. Never throws. */
+async function postToDiscord(env: Env, serverId: string, kind: HookKind, embed: Record<string, unknown>) {
+  try {
+    const hook = await env.DB.prepare("SELECT h.url, s.name, s.slug, s.accent FROM discord_hooks h JOIN servers s ON s.id = h.server_id WHERE h.server_id = ? AND h.kind = ?").bind(serverId, kind).first<{ url: string; name: string; slug: string; accent: string }>();
+    if (!hook) return;
+    const color = parseInt(hook.accent.replace("#", ""), 16) || 0x4f5bea;
+    await discordSend(hook.url, { embeds: [{ color, footer: { text: `${hook.name} · Playmn` }, timestamp: new Date().toISOString(), ...embed }] });
+  } catch { /* a broken webhook never breaks the action that triggered it */ }
+}
+const discordTime = (ms: number) => `<t:${Math.floor(ms / 1000)}:F> (<t:${Math.floor(ms / 1000)}:R>)`;
+async function postEventToDiscord(env: Env, serverId: string, name: string, startsAt: number, details: string, prizes: string[]) {
+  await postToDiscord(env, serverId, "events", { title: `🏆 ${name}`, url: "https://playmn.app/events", description: `${details}\nStarts ${discordTime(startsAt)}`,
+    fields: prizes.length ? [{ name: "Prizes", value: prizes.map((p, i) => `${i + 1}. ${p}`).join("\n").slice(0, 1000) }] : [] });
+}
+async function postSeasonToDiscord(env: Env, serverId: string, name: string, mode: string, startsAt: number | null, rewards: string) {
+  await postToDiscord(env, serverId, "seasons", { title: `📅 ${name}${mode ? ` · ${mode}` : ""}`, description: `${startsAt ? `Starts ${discordTime(startsAt)}` : "Start date coming soon"}${rewards ? `\nRewards: ${rewards}` : ""}` });
+}
+async function postStoreToDiscord(env: Env, serverId: string, orderId: string) {
+  const o = await env.DB.prepare("SELECT mc_name, item_name FROM store_orders WHERE id = ?").bind(orderId).first<{ mc_name: string; item_name: string }>();
+  if (o) await postToDiscord(env, serverId, "store", { title: "💎 Thank you!", description: `**${o.mc_name}** just got **${o.item_name}**. Thanks for supporting the server!`, thumbnail: { url: `https://mc-heads.net/avatar/${encodeURIComponent(o.mc_name)}/64` } });
+}
+
+async function ownerDiscord(req: Request, env: Env, user: User, path: string, method: string, url: URL): Promise<Response> {
+  const sid = url.searchParams.get("server") ?? "";
+  const srv = await env.DB.prepare("SELECT id, name FROM servers WHERE id = ? AND owner_id = ?").bind(sid, user.id).first<{ id: string; name: string }>();
+  if (!srv) return fail(404, "Server not found.");
+  if (path === "/owner/discord" && method === "GET") {
+    const { results } = await env.DB.prepare("SELECT kind, channel, guild, updated_at FROM discord_hooks WHERE server_id = ?").bind(sid).all<{ kind: string; channel: string; guild: string; updated_at: number }>();
+    return json({ hooks: Object.fromEntries(results.map((h) => [h.kind, { channel: h.channel, guild: h.guild, updatedAt: h.updated_at }])) });
+  }
+  if (path === "/owner/discord" && method === "PUT") {
+    const b = await body<{ kind?: string; url?: string | null }>(req);
+    const kind = b?.kind as HookKind;
+    if (!HOOK_KINDS.includes(kind)) return fail(400, "Unknown post type.");
+    if (!b?.url) {
+      await env.DB.prepare("DELETE FROM discord_hooks WHERE server_id = ? AND kind = ?").bind(sid, kind).run();
+      return json({ ok: true });
+    }
+    const hookUrl = b.url.trim();
+    if (!HOOK_RE.test(hookUrl)) return fail(400, "Paste a Discord webhook link (Channel settings → Integrations → Webhooks → Copy Webhook URL).");
+    // Ask Discord about the webhook: proves it works and gives us the channel name to show.
+    let info: { channel_id?: string; guild_id?: string; name?: string } = {};
+    try {
+      const res = await fetch(hookUrl);
+      if (!res.ok) return fail(400, "Discord says this webhook doesn't exist. Copy it again from the channel settings.");
+      info = await res.json();
+    } catch { return fail(502, "Couldn't reach Discord. Try again."); }
+    await env.DB.prepare("INSERT INTO discord_hooks (server_id, kind, url, channel, guild, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (server_id, kind) DO UPDATE SET url = excluded.url, channel = excluded.channel, guild = excluded.guild, updated_at = excluded.updated_at")
+      .bind(sid, kind, hookUrl, info.name ? `${info.name}` : "", info.guild_id ?? "", now()).run();
+    await postToDiscord(env, sid, kind, { title: "✅ Connected to Playmn", description: `${srv.name} will post **${kind === "store" ? "store thank-yous" : kind}** here.` });
+    return json({ ok: true });
+  }
+  if (path === "/owner/discord/test" && method === "POST") {
+    const b = await body<{ kind?: string }>(req);
+    const hook = await env.DB.prepare("SELECT url FROM discord_hooks WHERE server_id = ? AND kind = ?").bind(sid, b?.kind ?? "").first<{ url: string }>();
+    if (!hook) return fail(404, "Not connected.");
+    const ok = await discordSend(hook.url, { embeds: [{ title: "👋 Test from Playmn", description: `If you see this, ${srv.name}'s ${b!.kind} posts land here.`, color: 0x4f5bea }] }).catch(() => false);
+    return ok ? json({ ok: true }) : fail(502, "Discord didn't accept the message. The webhook may have been deleted.");
   }
   return fail(404, "Not found.");
 }
