@@ -14,6 +14,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -33,6 +35,12 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
     private volatile long lastTick = System.currentTimeMillis();
     /** Store orders already run here but not yet acknowledged by Playmn, so a slow ack never runs them twice. */
     private final java.util.Set<String> delivered = ConcurrentHashMap.newKeySet();
+    /** Chat waiting to go to Playmn, and the cursor for what we've already shown from Playmn. */
+    private final java.util.concurrent.ConcurrentLinkedQueue<JsonObject> chatOut = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private volatile long chatSince = 0;
+    private volatile boolean chatGlobal = true;
+    private final Map<String, Long> lastGlobal = new ConcurrentHashMap<>();
+    private BukkitTask chatTask;
     private PlaymnApi api;
     private BukkitTask heartbeat;
     private volatile Instant lastReport;
@@ -42,6 +50,8 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
     public void onEnable() {
         saveDefaultConfig();
         api = new PlaymnApi(getConfig().getString("api-url", "https://playmn.playmn.workers.dev"), getPluginMeta().getVersion());
+        var g = getCommand("g");
+        if (g != null) g.setExecutor(this);
         var cmd = getCommand("playmn");
         if (cmd != null) {
             cmd.setExecutor(this);
@@ -52,11 +62,14 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
         }
         getServer().getPluginManager().registerEvents(this, this);
         startHeartbeat();
+        // Chat sync every 2 seconds (off the main thread).
+        chatTask = Bukkit.getScheduler().runTaskTimerAsynchronously(this, this::syncChat, 40L, 40L);
     }
 
     @Override
     public void onDisable() {
         if (heartbeat != null) heartbeat.cancel();
+        if (chatTask != null) chatTask.cancel();
     }
 
     private String apiKey() {
@@ -108,6 +121,10 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
                     return cur[0] == 0 && cur[1] == 0 && cur[2] == 0 && Bukkit.getPlayerExact(k) == null ? null : cur;
                 }));
                 if (res.body() != null && res.body().has("deliver")) deliver(res.body().getAsJsonArray("deliver"));
+                if (res.body() != null && res.body().has("server") && !res.body().get("server").getAsString().equals(getConfig().getString("server-name"))) {
+                    String n = res.body().get("server").getAsString();
+                    Bukkit.getScheduler().runTask(this, () -> { getConfig().set("server-name", n); saveConfig(); });
+                }
                 if (enforceBans() && res.body() != null && res.body().has("kick")) {
                     for (var el : res.body().getAsJsonArray("kick")) {
                         JsonObject k = el.getAsJsonObject();
@@ -170,6 +187,63 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
         });
     }
 
+    // ---------- Chat bridge ----------
+    private String serverName() { return getConfig().getString("server-name", "here"); }
+
+    private Component globalLine(String server, String name, String text) {
+        return Component.text("[G] ", NamedTextColor.AQUA).append(Component.text("[" + server + "] ", NamedTextColor.DARK_GRAY))
+                .append(Component.text(name, NamedTextColor.WHITE)).append(Component.text(": " + text, NamedTextColor.GRAY));
+    }
+
+    private void queueChat(Player p, String text, boolean global) {
+        if (chatOut.size() > 200) return;
+        JsonObject m = new JsonObject();
+        m.addProperty("name", p.getName());
+        m.addProperty("text", text);
+        m.addProperty("global", global);
+        m.addProperty("staff", p.hasPermission("playmn.staff"));
+        chatOut.add(m);
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onChat(AsyncChatEvent event) {
+        if (apiKey().isBlank() || !getConfig().getBoolean("chat-bridge", true)) return;
+        queueChat(event.getPlayer(), PlainTextComponentSerializer.plainText().serialize(event.message()), false);
+    }
+
+    private void syncChat() {
+        String key = apiKey();
+        if (key.isBlank() || !getConfig().getBoolean("chat-bridge", true)) return;
+        com.google.gson.JsonArray out = new com.google.gson.JsonArray();
+        JsonObject m;
+        while (out.size() < 50 && (m = chatOut.poll()) != null) out.add(m);
+        JsonObject body = new JsonObject();
+        body.addProperty("since", chatSince);
+        body.add("messages", out);
+        try {
+            PlaymnApi.Result res = api.post("/plugin/chat", body, key);
+            if (!res.ok() || res.body() == null) return;
+            chatSince = res.body().get("since").getAsLong();
+            if (res.body().has("settings")) chatGlobal = res.body().getAsJsonObject("settings").get("global").getAsBoolean();
+            var msgs = res.body().getAsJsonArray("messages");
+            if (msgs.isEmpty()) return;
+            Bukkit.getScheduler().runTask(this, () -> {
+                for (var el : msgs) {
+                    JsonObject c = el.getAsJsonObject();
+                    String name = c.get("name").getAsString(), text = c.get("text").getAsString();
+                    if ("global".equals(c.get("channel").getAsString())) {
+                        Bukkit.broadcast(globalLine(c.has("server") ? c.get("server").getAsString() : "?", name, text));
+                    } else {
+                        Bukkit.broadcast(Component.text("[Web] ", NamedTextColor.BLUE).append(Component.text(name, NamedTextColor.WHITE)).append(Component.text(": " + text, NamedTextColor.GRAY)));
+                    }
+                }
+            });
+        } catch (Exception e) {
+            // Playmn unreachable: put the messages back and try again in 2 seconds.
+            for (var el : out) if (chatOut.size() < 200) chatOut.add(el.getAsJsonObject());
+        }
+    }
+
     private void bump(String name, int index, long by) {
         pending.compute(name, (k, v) -> {
             if (v == null) v = new long[3];
@@ -227,6 +301,19 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (command.getName().equalsIgnoreCase("g")) {
+            if (!(sender instanceof Player p)) { say(sender, "Only players can use /g.", NamedTextColor.YELLOW); return true; }
+            if (apiKey().isBlank() || !getConfig().getBoolean("chat-bridge", true) || !chatGlobal) { say(sender, "Global chat is off on this server.", NamedTextColor.YELLOW); return true; }
+            if (args.length == 0) { say(sender, "Usage: /g <message>", NamedTextColor.YELLOW); return true; }
+            Long last = lastGlobal.get(p.getName());
+            if (last != null && System.currentTimeMillis() - last < 3000) { say(sender, "Slow down a little.", NamedTextColor.YELLOW); return true; }
+            lastGlobal.put(p.getName(), System.currentTimeMillis());
+            String text = String.join(" ", args);
+            queueChat(p, text, true);
+            // Other servers get it from Playmn; show it here right away.
+            Bukkit.broadcast(globalLine(serverName(), p.getName(), text));
+            return true;
+        }
         String sub = args.length == 0 ? "status" : args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "link" -> {
@@ -268,6 +355,7 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
                     getConfig().set("api-key", res.body().get("apiKey").getAsString());
                     saveConfig();
                     String name = res.body().getAsJsonObject("server").get("name").getAsString();
+                    getConfig().set("server-name", name);
                     say(sender, "✔ Connected as " + name + ". Players online now show on Playmn.", NamedTextColor.GREEN);
                     getLogger().info("Linked to Playmn as " + name + ".");
                     Bukkit.getScheduler().runTaskAsynchronously(this, this::sendHeartbeat);

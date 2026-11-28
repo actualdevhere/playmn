@@ -375,6 +375,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ announcement: a?.on && a.text ? { text: a.text, at: a.at } : null });
   }
   if (path === "/plans" && method === "GET") return json({ plans: await getPlans(env) });
+  const sc = path.match(/^\/servers\/([a-z0-9-]{1,30})\/chat$/);
+  if (sc) return serverChat(req, env, user, sc[1], method, url);
   // Type-ahead: players (by Playmn or Discord name) and listed servers.
   if (path === "/search" && method === "GET") {
     const q = (url.searchParams.get("q") ?? "").trim().replace(/^@/, "").toLowerCase().slice(0, 32);
@@ -421,6 +423,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path.startsWith("/owner/events")) return ownerEvents(req, env, user, path, method);
     if (path.startsWith("/owner/store")) return ownerStore(req, env, user, path, method, url);
     if (path.startsWith("/owner/discord")) return ownerDiscord(req, env, user, path, method, url);
+    if (path === "/owner/chat") return ownerChat(req, env, user, method, url);
     const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
     if (hist && method === "GET") {
       const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(hist[1], user.id).first();
@@ -516,7 +519,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (path === "/plugin/heartbeat" && method === "POST") {
     const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
-    const row = auth ? await env.DB.prepare("SELECT id FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string }>() : null;
+    const row = auth ? await env.DB.prepare("SELECT id, name FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string; name: string }>() : null;
     if (!row) return fail(401, "Unknown server key.");
     const b = await body<{ playersOnline?: number; version?: string; players?: string[]; stats?: Record<string, { playtime?: number; blocks?: number; mobs?: number }> }>(req);
     const players = Math.max(0, Math.min(100_000, Math.floor(Number(b?.playersOnline) || 0)));
@@ -527,7 +530,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     await env.DB.prepare("INSERT INTO server_history (server_id, hour, peak) VALUES (?, ?, ?) ON CONFLICT (server_id, hour) DO UPDATE SET peak = MAX(peak, excluded.peak)")
       .bind(row.id, Math.floor(now() / 3600e3) * 3600e3, players).run();
     const names = (Array.isArray(b?.players) ? b!.players : []).filter((n) => typeof n === "string" && /^\w{1,16}$/.test(n)).slice(0, 500);
-    return json({ ok: true, kick: names.length ? await bannedAmong(env, names) : [], deliver: names.length ? await deliveriesFor(env, row.id, names) : [] });
+    return json({ ok: true, server: row.name, kick: names.length ? await bannedAmong(env, names) : [], deliver: names.length ? await deliveriesFor(env, row.id, names) : [] });
+  }
+  // Chat bridge: the plugin sends what was said and gets back global + web messages since its cursor.
+  if (path === "/plugin/chat" && method === "POST") {
+    const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const row = auth ? await env.DB.prepare("SELECT id, name, chat FROM servers WHERE api_key_hash = ? AND suspended_at IS NULL").bind(await sha256(auth)).first<{ id: string; name: string; chat: string }>() : null;
+    if (!row) return fail(401, "Unknown server key.");
+    return pluginChat(req, env, row);
   }
   // The plugin reports which store deliveries it ran.
   if (path === "/plugin/delivered" && method === "POST") {
@@ -1754,4 +1764,103 @@ async function ownerDiscord(req: Request, env: Env, user: User, path: string, me
     return ok ? json({ ok: true }) : fail(502, "Discord didn't accept the message. The webhook may have been deleted.");
   }
   return fail(404, "Not found.");
+}
+
+// ---------- Chat bridge ----------
+type ChatSettings = { global: boolean; live: boolean; web: boolean; links: "everyone" | "staff" | "off"; slow: number; words: string[] };
+const CHAT_DEFAULTS: ChatSettings = { global: true, live: true, web: true, links: "staff", slow: 0, words: [] };
+const chatSettings = (raw: string | null | undefined): ChatSettings => { try { return { ...CHAT_DEFAULTS, ...JSON.parse(raw || "{}") }; } catch { return CHAT_DEFAULTS; } };
+const LINK_RE = /\b(?:https?:\/\/|www\.)\S+|\b[\w-]+\.(?:com|net|org|xyz|gg|io|me|mn|ru|tk|link|click|top|shop|site)\b(?:\/\S*)?/gi;
+/** Applies the owner's word list and link rules. Global chat never carries links. Returns null if nothing is left. */
+function cleanChat(text: string, cfg: ChatSettings, channel: "server" | "global", staff = false) {
+  let t = text.replace(/[\u0000-\u001f\u007f]/g, "").replace(/§./g, "").trim().slice(0, 256);
+  if (channel === "global" || cfg.links === "off" || (cfg.links === "staff" && !staff)) t = t.replace(LINK_RE, "[link removed]");
+  for (const w of cfg.words) if (w) t = t.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), "*".repeat(Math.min(8, w.length)));
+  return t || null;
+}
+const chatOut = (m: { id: number; channel: string; source: string; name: string; text: string; created_at: number; server?: string }) =>
+  ({ id: m.id, channel: m.channel, source: m.source, name: m.name, text: m.text, at: m.created_at, server: m.server });
+
+async function pluginChat(req: Request, env: Env, row: { id: string; name: string; chat: string }) {
+  const cfg = chatSettings(row.chat);
+  const b = await body<{ since?: number; messages?: { name?: string; text?: string; global?: boolean; staff?: boolean }[] }>(req);
+  const incoming = (Array.isArray(b?.messages) ? b!.messages : []).slice(0, 50);
+  const names = [...new Set(incoming.map((m) => String(m.name ?? "")).filter((n) => /^\w{1,16}$/.test(n)))];
+  // Network-banned or muted Playmn accounts can't reach the site or global chat (the server keeps its own chat).
+  const blocked = new Set<string>();
+  if (names.length) {
+    const { results } = await env.DB.prepare(`SELECT lower(name) AS n FROM users WHERE lower(name) IN (${names.map(() => "?").join(", ")})
+      AND ((banned_at IS NOT NULL AND (banned_until IS NULL OR banned_until > ?)) OR muted_until > ?)`).bind(...names.map((n) => n.toLowerCase()), now(), now()).all<{ n: string }>();
+    results.forEach((x) => blocked.add(x.n));
+  }
+  const stmts: D1PreparedStatement[] = [];
+  for (const m of incoming) {
+    const name = String(m.name ?? "");
+    if (!/^\w{1,16}$/.test(name) || blocked.has(name.toLowerCase())) continue;
+    const channel = m.global && cfg.global ? "global" : "server";
+    if (channel === "server" && !cfg.live) continue;
+    const text = cleanChat(String(m.text ?? ""), cfg, channel, !!m.staff);
+    if (text) stmts.push(env.DB.prepare("INSERT INTO chat_messages (server_id, channel, source, name, text, created_at) VALUES (?, ?, 'game', ?, ?, ?)").bind(row.id, channel, name, text, now()));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  // First poll: start at the newest message, so a restart doesn't replay history.
+  let since = Math.max(0, Math.floor(Number(b?.since) || 0));
+  if (!since) since = (await env.DB.prepare("SELECT COALESCE(MAX(id), 0) AS n FROM chat_messages").first<{ n: number }>())?.n ?? 0;
+  const { results } = await env.DB.prepare(`SELECT m.id, m.channel, m.source, m.name, m.text, m.created_at, s.name AS server FROM chat_messages m JOIN servers s ON s.id = m.server_id
+    WHERE m.id > ? AND ((m.channel = 'global' AND ? = 1 AND NOT (m.server_id = ? AND m.source = 'game')) OR (m.channel = 'server' AND m.server_id = ? AND m.source = 'web')) ORDER BY m.id LIMIT 100`)
+    .bind(since, cfg.global ? 1 : 0, row.id, row.id).all<{ id: number; channel: string; source: string; name: string; text: string; created_at: number; server: string }>();
+  const last = results.length ? results[results.length - 1].id : (await env.DB.prepare("SELECT COALESCE(MAX(id), ?) AS n FROM chat_messages").bind(since).first<{ n: number }>())?.n ?? since;
+  return json({ since: last, messages: results.map(chatOut), settings: { global: cfg.global, slow: cfg.slow } });
+}
+
+async function serverChat(req: Request, env: Env, user: User | null, slug: string, method: string, url: URL) {
+  const srv = await env.DB.prepare("SELECT id, chat, owner_id, last_seen_at FROM servers WHERE slug = ? AND connected_at IS NOT NULL AND suspended_at IS NULL").bind(slug).first<{ id: string; chat: string; owner_id: string; last_seen_at: number | null }>();
+  if (!srv) return fail(404, "Server not found.");
+  const cfg = chatSettings(srv.chat);
+  if (!cfg.live) return json({ enabled: false, messages: [] });
+  if (method === "GET") {
+    const since = Math.max(0, Math.floor(Number(url.searchParams.get("since")) || 0));
+    const { results } = since
+      ? await env.DB.prepare("SELECT id, channel, source, name, text, created_at FROM chat_messages WHERE server_id = ? AND channel = 'server' AND id > ? ORDER BY id LIMIT 100").bind(srv.id, since).all<{ id: number; channel: string; source: string; name: string; text: string; created_at: number }>()
+      : await env.DB.prepare("SELECT * FROM (SELECT id, channel, source, name, text, created_at FROM chat_messages WHERE server_id = ? AND channel = 'server' ORDER BY id DESC LIMIT 50) ORDER BY id").bind(srv.id).all<{ id: number; channel: string; source: string; name: string; text: string; created_at: number }>();
+    return json({ enabled: true, web: cfg.web, online: !!srv.last_seen_at && now() - srv.last_seen_at < 120_000, messages: results.map(chatOut) });
+  }
+  if (method === "POST") {
+    if (!user) return fail(401, "Log in to chat.");
+    if (!cfg.web) return fail(403, "This server doesn't take chat from the web.");
+    const muted = await mutedFail(env, user); if (muted) return muted;
+    if (cfg.slow > 0) {
+      const last = await env.DB.prepare("SELECT MAX(created_at) AS t FROM chat_messages WHERE server_id = ? AND source = 'web' AND lower(name) = lower(?)").bind(srv.id, user.name).first<{ t: number | null }>();
+      if (last?.t && now() - last.t < cfg.slow * 1000) return fail(429, `Slow mode: wait ${Math.ceil((cfg.slow * 1000 - (now() - last.t)) / 1000)}s.`);
+    }
+    const b = await body<{ text?: string }>(req);
+    const staff = user.id === srv.owner_id || !!(await env.DB.prepare("SELECT 1 FROM team_members WHERE owner_id = ? AND user_id = ?").bind(srv.owner_id, user.id).first());
+    const text = cleanChat(String(b?.text ?? ""), cfg, "server", staff);
+    if (!text) return fail(400, "Write a message.");
+    const r = await env.DB.prepare("INSERT INTO chat_messages (server_id, channel, source, name, text, created_at) VALUES (?, 'server', 'web', ?, ?, ?)").bind(srv.id, user.name, text, now()).run();
+    return json({ message: { id: r.meta.last_row_id, channel: "server", source: "web", name: user.name, text, at: now() } }, 201);
+  }
+  return fail(405, "Method not allowed.");
+}
+
+async function ownerChat(req: Request, env: Env, user: User, method: string, url: URL) {
+  const srv = await env.DB.prepare("SELECT id, chat FROM servers WHERE id = ? AND owner_id = ?").bind(url.searchParams.get("server") ?? "", user.id).first<{ id: string; chat: string }>();
+  if (!srv) return fail(404, "Server not found.");
+  if (method === "GET") {
+    const today = await env.DB.prepare("SELECT COUNT(*) AS n FROM chat_messages WHERE server_id = ? AND created_at > ?").bind(srv.id, now() - 864e5).first<{ n: number }>();
+    return json({ settings: chatSettings(srv.chat), today: today?.n ?? 0 });
+  }
+  if (method === "PUT") {
+    const b = (await body<Partial<ChatSettings>>(req)) ?? {};
+    const cur = chatSettings(srv.chat);
+    const next: ChatSettings = {
+      global: b.global ?? cur.global, live: b.live ?? cur.live, web: b.web ?? cur.web,
+      links: (["everyone", "staff", "off"] as const).includes(b.links as "staff") ? (b.links as ChatSettings["links"]) : cur.links,
+      slow: [0, 3, 5, 10, 30].includes(Number(b.slow)) ? Number(b.slow) : cur.slow,
+      words: Array.isArray(b.words) ? [...new Set(b.words.map((w) => String(w).trim().toLowerCase().slice(0, 30)).filter(Boolean))].slice(0, 100) : cur.words,
+    };
+    await env.DB.prepare("UPDATE servers SET chat = ? WHERE id = ?").bind(JSON.stringify(next), srv.id).run();
+    return json({ settings: next });
+  }
+  return fail(405, "Method not allowed.");
 }

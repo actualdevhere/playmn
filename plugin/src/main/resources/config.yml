@@ -19,3 +19,7 @@ enforce-network-bans: true
 
 # Send playtime, blocks mined and mobs killed per player, for leaderboards on your Playmn page.
 track-stats: true
+
+# Chat bridge: your chat shows live on your Playmn page, /g talks to every Playmn server,
+# and players can chat from the web. Owners choose what's on in Playmn → Dashboard → Chat.
+chat-bridge: true

@@ -47,3 +47,15 @@ The heartbeat reply also carries paid store orders for players in `players` who 
 Run each command from the console with `{player}` (and `{uuid}`) replaced, then acknowledge:
 
 `POST /api/plugin/delivered` with the server key and `{ "ids": ["…"] }`. Unacknowledged orders come back on the next heartbeat, so keep a local "already ran" set to avoid running them twice.
+
+## Chat bridge
+
+Every ~2 seconds: `POST /api/plugin/chat` with the server key:
+```json
+{ "since": 0, "messages": [{ "name": "Steve", "text": "hi", "global": false, "staff": false }] }
+```
+`global: true` is `/g` (every Playmn server). Playmn stores what the owner's chat settings allow (links stripped from global chat always, the owner's blocked words, banned/muted Playmn accounts dropped) and answers with what to show in game since the cursor: global messages from other servers and `[Web]` messages sent from this server's Playmn page.
+```json
+{ "since": 1234, "messages": [{ "id": 1234, "channel": "global", "source": "game", "name": "Alex", "text": "gg", "server": "Cubiq" }], "settings": { "global": true, "slow": 0 } }
+```
+Send `since: 0` on the first call: Playmn starts from the newest message, so restarts don't replay history.

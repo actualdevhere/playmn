@@ -54,6 +54,26 @@ class PlaymnApiTest {
         assertTrue(api.post("/plugin/heartbeat", beat, key).ok());
         beat.remove("stats");
 
+        // Chat bridge: send one server line and one /g line; the cursor comes back.
+        JsonObject chat = new JsonObject();
+        chat.addProperty("since", 0);
+        com.google.gson.JsonArray lines = new com.google.gson.JsonArray();
+        JsonObject say = new JsonObject();
+        say.addProperty("name", "ChatSteve");
+        say.addProperty("text", "hello from the plugin test");
+        say.addProperty("global", false);
+        lines.add(say);
+        JsonObject g = new JsonObject();
+        g.addProperty("name", "ChatSteve");
+        g.addProperty("text", "global hi, visit evil-free-ranks.xyz now");
+        g.addProperty("global", true);
+        lines.add(g);
+        chat.add("messages", lines);
+        PlaymnApi.Result cr = api.post("/plugin/chat", chat, key);
+        assertTrue(cr.ok(), cr.error());
+        assertTrue(cr.body().get("since").getAsLong() > 0);
+        assertTrue(cr.body().getAsJsonObject("settings").has("global"));
+
         // Store deliveries: with -Dplaymn.order=<paid order's buyer name>, the heartbeat hands it over and /plugin/delivered acks it.
         String buyer = System.getProperty("playmn.buyer", "");
         if (!buyer.isBlank()) {

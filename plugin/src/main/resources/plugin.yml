@@ -10,7 +10,18 @@ commands:
     description: Link this server to Playmn.
     usage: /playmn <link|status|unlink>
     permission: playmn.admin
+  g:
+    description: Talk in Playmn global chat (every Playmn server).
+    usage: /g <message>
+    aliases: [global]
+    permission: playmn.global
 permissions:
   playmn.admin:
     description: Link and manage the Playmn connection.
+    default: op
+  playmn.global:
+    description: Use /g Playmn global chat.
+    default: true
+  playmn.staff:
+    description: Counts as server staff in Playmn chat (may post links when the owner allows staff links).
     default: op

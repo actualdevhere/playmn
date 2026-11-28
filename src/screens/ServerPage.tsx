@@ -2,6 +2,7 @@
 // Shows what Playmn knows about the server; sections without data yet (modes, ranked, forum,
 // top players) appear once those features exist.
 import { Leaderboard } from "../components/leaderboards";
+import { LiveChat } from "../components/live-chat";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { CopyIp, JoinButton } from "../components/server-actions";
@@ -68,6 +69,7 @@ export default function ServerPage() {
         </div>
         <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 360px", gap: "16px", alignItems: "start"}}>
           <div style={box}><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "10px"}}>About</div><div style={{fontSize: "14px", lineHeight: "1.6", color: "#C9C9D1", whiteSpace: "pre-wrap"}}>{server.description || `${server.name} hasn't written a description yet.`}</div></div>
+          <LiveChat slug={server.slug} />
           {server.leaderboards && Object.keys(server.leaderboards).length > 0 && (
             <div style={box}><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "14px"}}>Leaderboards</div>
               <div style={{display: "flex", flexDirection: "column", gap: "24px"}}>{Object.entries(server.leaderboards).map(([b, rows]) => <Leaderboard key={b} board={b} rows={rows} />)}</div>
