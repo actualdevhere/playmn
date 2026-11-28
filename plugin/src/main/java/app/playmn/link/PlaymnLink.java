@@ -125,6 +125,15 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
                     return cur[0] == 0 && cur[1] == 0 && cur[2] == 0 && Bukkit.getPlayerExact(k) == null ? null : cur;
                 }));
                 if (res.body() != null && res.body().has("deliver")) deliver(res.body().getAsJsonArray("deliver"));
+                if (res.body() != null && res.body().has("mute")) {
+                    java.util.Map<String, String> next = new java.util.HashMap<>();
+                    for (var el : res.body().getAsJsonArray("mute")) {
+                        JsonObject m = el.getAsJsonObject();
+                        next.put(m.get("name").getAsString().toLowerCase(Locale.ROOT), m.get("message").getAsString());
+                    }
+                    muted.keySet().retainAll(next.keySet());
+                    muted.putAll(next);
+                }
                 if (res.body() != null && res.body().has("warn")) {
                     for (var el : res.body().getAsJsonArray("warn")) {
                         JsonObject w = el.getAsJsonObject();
@@ -315,6 +324,17 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
         chatOut.add(m);
     }
 
+    /** Players muted by this server's staff in Playmn (name → message), refreshed every heartbeat. */
+    private final java.util.Map<String, String> muted = new ConcurrentHashMap<>();
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onMutedChat(AsyncChatEvent event) {
+        String msg = muted.get(event.getPlayer().getName().toLowerCase(Locale.ROOT));
+        if (msg == null) return;
+        event.setCancelled(true);
+        say(event.getPlayer(), msg, NamedTextColor.RED);
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onChat(AsyncChatEvent event) {
         if (apiKey().isBlank() || !getConfig().getBoolean("chat-bridge", true)) return;
@@ -417,6 +437,8 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
             if (!(sender instanceof Player p)) { say(sender, "Only players can use /g.", NamedTextColor.YELLOW); return true; }
             if (apiKey().isBlank() || !getConfig().getBoolean("chat-bridge", true) || !chatGlobal) { say(sender, "Global chat is off on this server.", NamedTextColor.YELLOW); return true; }
             if (args.length == 0) { say(sender, "Usage: /g <message>", NamedTextColor.YELLOW); return true; }
+            String mutedMsg = muted.get(p.getName().toLowerCase(Locale.ROOT));
+            if (mutedMsg != null) { say(sender, mutedMsg, NamedTextColor.RED); return true; }
             Long last = lastGlobal.get(p.getName());
             if (last != null && System.currentTimeMillis() - last < 3000) { say(sender, "Slow down a little.", NamedTextColor.YELLOW); return true; }
             lastGlobal.put(p.getName(), System.currentTimeMillis());
