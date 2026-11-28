@@ -13,5 +13,8 @@ export const COVERS = [
   { src: "/blob/7a8e310191519f54957ac5f25b177bbd.jpg", pos: "center 60%" },
   { src: "/blob/4c3ab044d482a0e3b14c803ef4918413.jpg", pos: "center 65%" },
 ];
-export const listServers = () => api<{ servers: OwnedServer[] }>("/owner/servers").then((r) => r.servers);
+/** Inside a server's admin panel (/s/<slug>/admin) every owner page works on that one server only. */
+let scopedServer: string | null = null;
+export const setServerScope = (id: string | null) => { scopedServer = id; };
+export const listServers = () => api<{ servers: OwnedServer[] }>("/owner/servers").then((r) => (scopedServer ? r.servers.filter((s) => s.id === scopedServer) : r.servers));
 export const siteAddress = (s: { slug: string }) => `${s.slug}.playmn.app`;

@@ -1,8 +1,10 @@
 // A real server's own website at /s/<slug>, in the design's Cubiq template, branded by the owner (Owner → Branding).
-import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useOutletContext, useParams, Outlet } from "react-router-dom";
 import { avatar } from "../lib/avatar";
 import { ADMIN_ICONS } from "./admin-icons";
+import { setServerScope } from "../data/owner";
+import { SERVER_PAGES, rememberAdminSlug, serverPage } from "./server-pages";
 import { api } from "../lib/api";
 import StorePage from "../screens/StorePage";
 import { BrandingEditor } from "../screens/OwnerBranding";
@@ -213,17 +215,22 @@ function AdminLayout() {
   useEffect(() => { api<{ site: Site }>(`/site/${slug}`).then((x) => { setSite(x.site); document.title = `Admin · ${x.site.name}`; }).catch(() => setMissing(true)); }, [slug]);
   useEffect(() => { if (site && user && user.name.toLowerCase() === site.owner.toLowerCase()) api<{ pending: unknown[]; reports: unknown[] }>(`/owner/servers/${site.id}/dashboard`).then((d) => { setPending(d.pending.length); setReports(d.reports.length); }).catch(() => {}); }, [site, user, pathname, tick]);
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  useEffect(() => () => setServerScope(null), []);
   if (loaded && !user) return <Navigate to={loginPath(`/s/${slug}/admin`)} replace />;
   if (missing) return <Navigate to="/owner" replace />;
   if (!site || !loaded) return <div style={{minHeight: "100vh", background: "#0A0A0B"}} aria-busy="true" />;
   if (user!.name.toLowerCase() !== site.owner.toLowerCase()) {
     return <div style={{minHeight: "100vh", background: "#0A0A0B", color: "#8E8E96", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: "12px", fontFamily: "Inter, system-ui, sans-serif"}}><div style={{fontSize: "22px", color: "#EDEDEF", fontWeight: "700"}}>{`Only ${site.owner} can manage ${site.name}`}</div><Link to={`/s/${slug}`} style={{color: "#4F5BEA"}}>{"Back to site"}</Link></div>;
   }
+  // Owner pages rendered below work on this server only (set before they fetch).
+  setServerScope(site.id);
+  rememberAdminSlug(site.slug);
   const style = (active: boolean): CSSProperties => ({height: "38px", padding: "0 12px", borderRadius: "8px", display: "flex", alignItems: "center", gap: "12px", textDecoration: "none", fontSize: "14px", fontWeight: active ? "600" : "500", color: active ? "#EDEDEF" : "#8E8E96", background: active ? "#19191C" : "transparent"});
   // Pages that live in the owner dashboard open there (↗), so there's one place to manage each.
   const item = (to: string, label: string, icon: string, extra?: ReactNode, end = false) => to.startsWith("/owner")
     ? <Link key={to} to={to} style={style(false)}>{ADMIN_ICONS[icon]}{label}{extra ?? <span style={{marginLeft: "auto", fontSize: "11px", color: "#55555C"}}>{"↗"}</span>}</Link>
     : <NavLink key={to} end={end} to={to} style={({ isActive }) => style(isActive)}>{ADMIN_ICONS[icon]}{label}{extra}</NavLink>;
+  const group: CSSProperties = {padding: "14px 12px 6px", fontSize: "11px", fontWeight: "600", letterSpacing: ".08em", color: "#55555C"};
   const badge = (n: number) => n > 0 ? <span style={{marginLeft: "auto", height: "20px", minWidth: "20px", padding: "0 6px", boxSizing: "border-box", borderRadius: "10px", background: "#4F5BEA", color: "#FFFFFF", fontSize: "11px", fontWeight: "700", display: "flex", alignItems: "center", justifyContent: "center"}}>{n}</span> : undefined;
   return (
     <div className="side-frame" style={{width: "100%", boxSizing: "border-box", minHeight: "100vh", display: "flex", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF"}}>
@@ -235,15 +242,24 @@ function AdminLayout() {
         </div>
         <div style={{padding: "0 8px 16px", fontSize: "11px", fontWeight: "600", letterSpacing: ".08em", color: "#8E8E96"}}>{"ADMIN PANEL"}</div>
         {item(`/s/${slug}/admin`, "Dashboard", "Dashboard", undefined, true)}
-        {item(`/s/${slug}/admin/editor`, "Site editor", "Modes")}
-        {item("/owner/stats", "Players", "Players")}
         {item(`/s/${slug}/admin/reports`, "Reports", "Reports", badge(reports))}
-        {item("/owner/store", "Store", "Store", badge(pending))}
-        {item("/owner/billing", "Payments", "Payments")}
-        {item("/owner/safety", "Safety", "Bans")}
-        {item("/owner/team", "Staff", "Staff")}
+        {item(`/s/${slug}/admin/stats`, "Players & stats", "Players")}
+        {item(`/s/${slug}/admin/store`, "Store", "Store", badge(pending))}
+        {item(`/s/${slug}/admin/events`, "Events", "Modes")}
+        {item(`/s/${slug}/admin/seasons`, "Seasons", "Forum")}
+        {item(`/s/${slug}/admin/team`, "Staff", "Staff")}
+        <div style={group}>{"WEBSITE"}</div>
+        {item(`/s/${slug}/admin/editor`, "Site editor", "Dashboard")}
         {item(`/s/${slug}/admin/branding`, "Branding", "Branding")}
-        {item("/owner/network", "Settings", "Settings")}
+        <div style={group}>{"CONNECT"}</div>
+        {item(`/s/${slug}/admin/chat`, "Chat", "Forum")}
+        {item(`/s/${slug}/admin/discord`, "Discord", "Payments")}
+        {item(`/s/${slug}/admin/ranked`, "Ranked hosting", "Modes")}
+        {item(`/s/${slug}/admin/network`, "Network", "Settings")}
+        {item(`/s/${slug}/admin/safety`, "Safety", "Bans")}
+        <div style={group}>{"ACCOUNT"}</div>
+        {item("/owner", "All servers", "Dashboard", <span />)}
+        {item("/owner/billing", "Plan & payouts", "Payments", <span />)}
         <Link to={`/s/${slug}`} style={{...style(false), marginTop: "auto"}}>{ADMIN_ICONS["Back to site"]}{"Back to site"}</Link>
       </nav>
       <div key={pathname} className="page-enter" style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}><Outlet context={site} /></div>
@@ -434,6 +450,11 @@ function AdminReports() {
   );
 }
 
+/** An owner page shown inside the admin panel, scoped to this server. */
+function OwnerPage({ children }: { children: ReactNode }) {
+  return <div className="site-pad" style={{flex: "1", minWidth: "0", display: "flex", padding: "12px 20px 28px", boxSizing: "border-box"}}><Suspense fallback={<div aria-busy="true" />}>{children}</Suspense></div>;
+}
+
 function AdminBranding() {
   const site = useSite();
   return <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}><AdminHeader title="Branding" /><div className="site-pad" style={{padding: "8px 28px 28px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}><BrandingEditor serverId={site.id} serverName={site.name} /></div></main>;
@@ -447,6 +468,7 @@ export default function ServerSite() {
         <Route index element={<AdminDashboard />} />
         <Route path="branding" element={<AdminBranding />} />
         <Route path="reports" element={<AdminReports />} />
+        {SERVER_PAGES.map((pg) => { const Page = serverPage(pg); return Page ? <Route key={pg} path={pg} element={<OwnerPage><Page /></OwnerPage>} /> : null; })}
         <Route path="*" element={<AdminDashboard />} />
       </Route>
       <Route element={<Layout />}>

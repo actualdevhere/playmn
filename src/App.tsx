@@ -45,6 +45,7 @@ const SupportPage = lazy(() => import("./screens/SupportPage"));
 const StorePage = lazy(() => import("./screens/StorePage"));
 const OrdersPage = lazy(() => import("./screens/OrdersPage"));
 const OwnerStore = lazy(() => import("./screens/OwnerStore"));
+import { SERVER_PAGES, ToServerAdmin } from "./site/server-pages";
 const OwnerBranding = lazy(() => import("./screens/OwnerBranding"));
 const ServerSite = lazy(() => import("./site/ServerSite"));
 
@@ -91,9 +92,12 @@ export default function App() {
             {routes.filter((r) => r.layout === "network").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
           <Route element={<OwnerLayout />}>
-            <Route path="/owner/store" element={<OwnerStore />} />
+            <Route path="/owner/store" element={<ToServerAdmin page="store"><OwnerStore /></ToServerAdmin>} />
             <Route path="/owner/branding" element={<OwnerBranding />} />
-            {routes.filter((r) => r.layout === "owner").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+            {routes.filter((r) => r.layout === "owner").map(({ path, Page }) => {
+              const page = path.replace(/^\/owner\/?/, "");
+              return <Route key={path} path={path} element={SERVER_PAGES.includes(page) ? <ToServerAdmin page={page}><Page /></ToServerAdmin> : <Page />} />;
+            })}
           </Route>
           {Object.entries(SIDEBAR_LAYOUTS).map(([name, Layout]) => (
             <Route key={name} element={name === "SuperAdmin" ? <AdminGate><Layout /></AdminGate> : <Layout />}>
