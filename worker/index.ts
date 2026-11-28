@@ -67,8 +67,8 @@ async function banMessage(env: Env, userId: string) {
 }
 
 /** Network-banned accounts among these Minecraft names (Playmn names are Minecraft names; case-insensitive). */
-async function bannedAmong(env: Env, names: string[]) {
-  const out: { name: string; reason: string; until: number | null; message: string }[] = [];
+async function bannedAmong(env: Env, names: string[], serverId?: string) {
+  const out: { name: string; reason: string; until: number | null; message: string; local?: boolean }[] = [];
   for (let i = 0; i < names.length; i += 90) {
     const chunk = names.slice(i, i + 90);
     const { results } = await env.DB.prepare(`SELECT name, ban_reason, banned_until FROM users WHERE lower(name) IN (${chunk.map(() => "?").join(", ")})
@@ -77,6 +77,16 @@ async function bannedAmong(env: Env, names: string[]) {
       const until = r.banned_until ? ` until ${new Date(r.banned_until).toISOString().slice(0, 10)}` : "";
       const name = chunk.find((n) => n.toLowerCase() === r.name.toLowerCase()) ?? r.name;
       out.push({ name, reason: r.ban_reason ?? "", until: r.banned_until, message: `You are banned from the Playmn network${until}.${r.ban_reason ? ` Reason: ${r.ban_reason}` : ""}` });
+    }
+    if (!serverId) continue;
+    // This server's own bans (always enforced by the plugin, even with network bans off).
+    const local = await env.DB.prepare(`SELECT name, reason, until FROM server_bans WHERE server_id = ? AND name_key IN (${chunk.map(() => "?").join(", ")}) AND (until IS NULL OR until > ?)`)
+      .bind(serverId, ...chunk.map((n) => n.toLowerCase()), now()).all<{ name: string; reason: string; until: number | null }>();
+    for (const r of local.results) {
+      if (out.some((o) => o.name.toLowerCase() === r.name.toLowerCase())) continue;
+      const name = chunk.find((n) => n.toLowerCase() === r.name.toLowerCase()) ?? r.name;
+      const until = r.until ? ` until ${new Date(r.until).toISOString().slice(0, 16).replace("T", " ")} UTC` : "";
+      out.push({ name, reason: r.reason, until: r.until, local: true, message: `You are banned from this server${until}.${r.reason ? ` Reason: ${r.reason}` : ""}` });
     }
   }
   return out;
@@ -442,24 +452,72 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path === "/owner/layout" && method === "PUT") return ownerLayout(req, env, user, url);
     if (path === "/owner/network" || path === "/owner/safety") return ownerNetwork(req, env, user, path, method, url);
     if (path.startsWith("/owner/achievements")) return ownerAchievements(req, env, user, path, method, url);
+    const srep = path.match(/^\/owner\/servers\/([\w-]+)\/reports(?:\/([\w-]+))?$/);
+    if (srep) {
+      const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(srep[1], user.id).first<{ id: string }>();
+      if (!srv) return fail(404, "Server not found.");
+      if (srep[2] && method === "PATCH") {
+        const b = await body<{ status?: string; note?: string }>(req);
+        const status = ["open", "resolved", "dismissed"].includes(String(b?.status)) ? String(b!.status) : null;
+        if (!status) return fail(400, "Bad status.");
+        const r = await env.DB.prepare("UPDATE server_reports SET status = ?, note = COALESCE(?, note), handled_by = ?, handled_at = ? WHERE id = ? AND server_id = ?")
+          .bind(status, b?.note ? String(b.note).slice(0, 300) : null, status === "open" ? null : user.name, status === "open" ? null : now(), srep[2], srv.id).run();
+        if (!r.meta.changes) return fail(404, "Report not found.");
+        return json({ ok: true });
+      }
+      if (!srep[2] && method === "GET") {
+        const st = url.searchParams.get("status") === "closed" ? "closed" : "open";
+        const { results } = await env.DB.prepare(`SELECT id, reporter, target, reason, status, note, handled_by AS handledBy, handled_at AS handledAt, created_at AS createdAt,
+            (SELECT COUNT(*) FROM server_reports x WHERE x.server_id = r.server_id AND lower(x.target) = lower(r.target)) AS times
+          FROM server_reports r WHERE server_id = ? AND ${st === "open" ? "status = 'open'" : "status != 'open'"} ORDER BY created_at DESC LIMIT 100`).bind(srv.id).all();
+        const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM server_reports WHERE server_id = ? AND status = 'open'").bind(srv.id).first<{ n: number }>();
+        return json({ reports: results, open: open?.n ?? 0 });
+      }
+    }
+    const sban = path.match(/^\/owner\/servers\/([\w-]+)\/bans(?:\/(\w{3,16}))?$/);
+    if (sban) {
+      const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(sban[1], user.id).first<{ id: string }>();
+      if (!srv) return fail(404, "Server not found.");
+      if (!sban[2] && method === "GET") {
+        const { results } = await env.DB.prepare("SELECT name, reason, until, by_name AS byName, created_at AS createdAt FROM server_bans WHERE server_id = ? AND (until IS NULL OR until > ?) ORDER BY created_at DESC LIMIT 200").bind(srv.id, now()).all();
+        return json({ bans: results });
+      }
+      if (!sban[2] && method === "POST") {
+        const b = await body<{ name?: string; reason?: string; hours?: number | null; report?: string }>(req);
+        const name = String(b?.name ?? "");
+        if (!/^\w{3,16}$/.test(name)) return fail(400, "Bad player name.");
+        const hours = b?.hours ? Math.min(24 * 3650, Math.max(1, Number(b.hours))) : null;
+        const reason = String(b?.reason ?? "").slice(0, 200);
+        await env.DB.prepare("INSERT OR REPLACE INTO server_bans (server_id, name_key, name, reason, until, by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .bind(srv.id, name.toLowerCase(), name, reason, hours ? now() + hours * 3600e3 : null, user.name, now()).run();
+        if (b?.report) await env.DB.prepare("UPDATE server_reports SET status = 'resolved', note = ?, handled_by = ?, handled_at = ? WHERE id = ? AND server_id = ?")
+          .bind(`Banned${hours ? ` ${hours < 24 ? `${hours} h` : `${Math.round(hours / 24)} d`}` : " permanently"}`, user.name, now(), String(b.report), srv.id).run();
+        return json({ ok: true });
+      }
+      if (sban[2] && method === "DELETE") {
+        await env.DB.prepare("DELETE FROM server_bans WHERE server_id = ? AND name_key = ?").bind(srv.id, sban[2].toLowerCase()).run();
+        return json({ ok: true });
+      }
+    }
     const dash = path.match(/^\/owner\/servers\/([\w-]+)\/dashboard$/);
     if (dash && method === "GET") {
       const srv = await env.DB.prepare("SELECT id, players_online, last_seen_at, connected_at, version, platform FROM servers WHERE id = ? AND owner_id = ?").bind(dash[1], user.id)
         .first<{ id: string; players_online: number; last_seen_at: number | null; connected_at: number | null; version: string | null; platform: string | null }>();
       if (!srv) return fail(404, "Server not found.");
       const day = new Date(); day.setUTCHours(0, 0, 0, 0); const today = day.getTime();
-      const [peak, sales, pending, newPlayers, players, orders] = await Promise.all([
+      const [peak, sales, pending, newPlayers, players, orders, reports] = await Promise.all([
         env.DB.prepare("SELECT MAX(peak) AS p FROM server_history WHERE server_id = ? AND hour >= ?").bind(srv.id, today).first<{ p: number | null }>(),
         env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS sum FROM store_orders WHERE server_id = ? AND status IN ('paid','delivered') AND created_at >= ?").bind(srv.id, today).first<{ n: number; sum: number }>(),
         env.DB.prepare("SELECT id, number, item_name, mc_name, amount, created_at FROM store_orders WHERE server_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 5").bind(srv.id).all<{ id: string; number: number; item_name: string; mc_name: string; amount: number; created_at: number }>(),
         env.DB.prepare("SELECT COUNT(*) AS n FROM player_stats WHERE server_id = ? AND playtime < 7200 AND updated_at >= ?").bind(srv.id, today).first<{ n: number }>(),
         env.DB.prepare("SELECT COUNT(*) AS n FROM player_stats WHERE server_id = ?").bind(srv.id).first<{ n: number }>(),
         env.DB.prepare("SELECT number, item_name, mc_name, amount, status, created_at FROM store_orders WHERE server_id = ? ORDER BY created_at DESC LIMIT 6").bind(srv.id).all<{ number: number; item_name: string; mc_name: string; amount: number; status: string; created_at: number }>(),
+        env.DB.prepare("SELECT id, reporter, target, reason, created_at AS createdAt FROM server_reports WHERE server_id = ? AND status = 'open' ORDER BY created_at DESC LIMIT 50").bind(srv.id).all<{ id: string; reporter: string; target: string; reason: string; createdAt: number }>(),
       ]);
       const online = !!srv.last_seen_at && now() - srv.last_seen_at < 120_000;
       return json({
         online, playersOnline: online ? srv.players_online : 0, peakToday: peak?.p ?? 0, salesToday: sales?.sum ?? 0, ordersToday: sales?.n ?? 0,
-        newPlayers: newPlayers?.n ?? 0, players: players?.n ?? 0, pending: pending.results, orders: orders.results,
+        newPlayers: newPlayers?.n ?? 0, players: players?.n ?? 0, pending: pending.results, orders: orders.results, reports: reports.results,
         version: srv.version, platform: srv.platform, lastSeen: srv.last_seen_at, connected: !!srv.connected_at,
       });
     }
@@ -570,7 +628,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     await env.DB.prepare("INSERT INTO server_history (server_id, hour, peak) VALUES (?, ?, ?) ON CONFLICT (server_id, hour) DO UPDATE SET peak = MAX(peak, excluded.peak)")
       .bind(row.id, Math.floor(now() / 3600e3) * 3600e3, players).run();
     const names = (Array.isArray(b?.players) ? b!.players : []).filter((n) => typeof n === "string" && /^\w{1,16}$/.test(n)).slice(0, 500);
-    return json({ ok: true, server: row.name, warn: names.length ? await riskyAmong(env, row.id, names) : [], kick: names.length ? await bannedAmong(env, names) : [], deliver: names.length ? await deliveriesFor(env, row.id, names) : [] });
+    return json({ ok: true, server: row.name, warn: names.length ? await riskyAmong(env, row.id, names) : [], kick: names.length ? await bannedAmong(env, names, row.id) : [], deliver: names.length ? await deliveriesFor(env, row.id, names) : [] });
   }
   // Chat bridge: the plugin sends what was said and gets back global + web messages since its cursor.
   if (path === "/plugin/chat" && method === "POST") {
@@ -586,6 +644,23 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (!row) return fail(401, "Unknown server key.");
     if (!row.ranked) return fail(403, "Ranked hosting is off for this server. Turn it on in Playmn → Dashboard → Ranked hosting.");
     return reportMatch(env, row.id, (await body(req)) ?? {});
+  }
+  // /report <player> <reason> from the plugin: lands in the server's admin panel, the owner gets a notification.
+  if (path === "/plugin/report" && method === "POST") {
+    const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const row = auth ? await env.DB.prepare("SELECT id, owner_id, slug FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string; owner_id: string; slug: string }>() : null;
+    if (!row) return fail(401, "Unknown server key.");
+    const b = await body<{ reporter?: string; player?: string; reason?: string }>(req);
+    const reporter = String(b?.reporter ?? ""), target = String(b?.player ?? ""), reason = String(b?.reason ?? "").trim().slice(0, 300);
+    if (!/^\w{3,16}$/.test(reporter) || !/^\w{3,16}$/.test(target)) return fail(400, "Bad player name.");
+    if (!reason) return fail(400, "Say why you're reporting them.");
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM server_reports WHERE server_id = ? AND lower(reporter) = lower(?) AND created_at > ?").bind(row.id, reporter, now() - 3600e3).first<{ n: number }>();
+    if ((recent?.n ?? 0) >= 10) return fail(429, "You've sent a lot of reports this hour. Staff will get to them.");
+    const dupe = await env.DB.prepare("SELECT id FROM server_reports WHERE server_id = ? AND lower(reporter) = lower(?) AND lower(target) = lower(?) AND status = 'open'").bind(row.id, reporter, target).first();
+    if (dupe) return json({ ok: true, duplicate: true });
+    await env.DB.prepare("INSERT INTO server_reports (id, server_id, reporter, target, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), row.id, reporter, target, reason, now()).run();
+    await notify(env, row.owner_id, null, { category: "Servers", title: `New report: ${target}`, detail: `${reporter}: ${reason.slice(0, 120)}`, link: `/s/${row.slug}/admin/reports` });
+    return json({ ok: true });
   }
   // /playmn award <player> <achievement> — custom achievements given by staff or another plugin.
   if (path === "/plugin/award" && method === "POST") {
@@ -622,8 +697,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const b = await body<{ name?: string }>(req);
     const name = String(b?.name ?? "");
     if (!/^\w{1,16}$/.test(name)) return fail(400, "Bad player name.");
-    const [hit] = await bannedAmong(env, [name]);
-    return json(hit ? { banned: true, reason: hit.reason, until: hit.until, message: hit.message } : { banned: false });
+    const [hit] = await bannedAmong(env, [name], row.id);
+    return json(hit ? { banned: true, local: !!hit.local, reason: hit.reason, until: hit.until, message: hit.message } : { banned: false });
   }
 
   return fail(404, "Not found.");

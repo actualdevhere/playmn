@@ -1,5 +1,5 @@
 // A real server's own website at /s/<slug>, in the design's Cubiq template, branded by the owner (Owner → Branding).
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useOutletContext, useParams, Outlet } from "react-router-dom";
 import { avatar } from "../lib/avatar";
 import { ADMIN_ICONS } from "./admin-icons";
@@ -200,8 +200,11 @@ function AdminLayout() {
   const [site, setSite] = useState<Site | null>(null);
   const [missing, setMissing] = useState(false);
   const [pending, setPending] = useState(0);
+  const [reports, setReports] = useState(0);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { const f = () => setTick((t) => t + 1); window.addEventListener("admin-counts", f); return () => window.removeEventListener("admin-counts", f); }, []);
   useEffect(() => { api<{ site: Site }>(`/site/${slug}`).then((x) => { setSite(x.site); document.title = `Admin · ${x.site.name}`; }).catch(() => setMissing(true)); }, [slug]);
-  useEffect(() => { if (site && user && user.name.toLowerCase() === site.owner.toLowerCase()) api<{ pending: unknown[] }>(`/owner/servers/${site.id}/dashboard`).then((d) => setPending(d.pending.length)).catch(() => {}); }, [site, user, pathname]);
+  useEffect(() => { if (site && user && user.name.toLowerCase() === site.owner.toLowerCase()) api<{ pending: unknown[]; reports: unknown[] }>(`/owner/servers/${site.id}/dashboard`).then((d) => { setPending(d.pending.length); setReports(d.reports.length); }).catch(() => {}); }, [site, user, pathname, tick]);
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   if (loaded && !user) return <Navigate to={loginPath(`/s/${slug}/admin`)} replace />;
   if (missing) return <Navigate to="/owner" replace />;
@@ -227,6 +230,7 @@ function AdminLayout() {
         {item(`/s/${slug}/admin`, "Dashboard", "Dashboard", undefined, true)}
         {item(`/s/${slug}/admin/editor`, "Site editor", "Modes")}
         {item("/owner/stats", "Players", "Players")}
+        {item(`/s/${slug}/admin/reports`, "Reports", "Reports", badge(reports))}
         {item("/owner/store", "Store", "Store", badge(pending))}
         {item("/owner/billing", "Payments", "Payments")}
         {item("/owner/safety", "Safety", "Bans")}
@@ -242,7 +246,8 @@ function AdminLayout() {
 
 type Dash = { online: boolean; playersOnline: number; peakToday: number; salesToday: number; ordersToday: number; newPlayers: number; players: number; version: string | null; platform: string | null; lastSeen: number | null; connected: boolean;
   pending: { id: string; number: number; item_name: string; mc_name: string; amount: number; created_at: number }[];
-  orders: { number: number; item_name: string; mc_name: string; amount: number; status: string; created_at: number }[] };
+  orders: { number: number; item_name: string; mc_name: string; amount: number; status: string; created_at: number }[];
+  reports: { id: string; reporter: string; target: string; reason: string; createdAt: number }[] };
 const ago = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
 const mnt = (n: number) => `₮${n.toLocaleString("en-US")}`;
 const AdminHeader = ({ title }: { title: string }) => {
@@ -292,7 +297,7 @@ function AdminDashboard() {
           {stat("Online now", d ? (d.online ? String(d.playersOnline) : "Offline") : "…", d ? `peak ${d.peakToday} today` : "")}
           {stat("New players", d ? String(d.newPlayers) : "…", d ? `today · ${d.players} total` : "")}
           {stat("Sales today", d ? mnt(d.salesToday) : "…", d ? `${d.ordersToday} order${d.ordersToday === 1 ? "" : "s"}` : "")}
-          {stat("Waiting orders", d ? String(d.pending.length) : "…", "not paid yet")}
+          {stat("Open reports", d ? String(d.reports.length) : "…", d ? (d.pending.length ? `${d.pending.length} order${d.pending.length === 1 ? "" : "s"} waiting` : "from /report") : "")}
         </div>
         <div className="site-grid" style={{display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: "20px", alignItems: "start"}}>
           <div style={{display: "flex", flexDirection: "column", gap: "16px", minWidth: "0"}}>
@@ -310,6 +315,14 @@ function AdminDashboard() {
             </div></div>
           </div>
           <div style={{display: "flex", flexDirection: "column", gap: "16px"}}>
+            <section style={card}>
+              <div style={{display: "flex"}}><h3 style={cardTitle}>{"Open reports"}</h3><Link style={{marginLeft: "auto", fontSize: "13px"}} to={`/s/${site.slug}/admin/reports`}>{"View all"}</Link></div>
+              {d && d.reports.length === 0 && <div style={{fontSize: "13px", color: "#8E8E96"}}>{"No open reports."}</div>}
+              {d?.reports.slice(0, 4).map((r) => (
+                <div key={r.id} style={{display: "flex", gap: "12px", alignItems: "center"}}><span style={{width: "8px", height: "8px", flex: "none", borderRadius: "50%", background: /x-?ray|hack|cheat|fly|kill ?aura|dupe/i.test(r.reason) ? "#FF8A5B" : "#FBBF24"}} />
+                  <div style={{flex: "1", minWidth: "0"}}><div style={{fontWeight: "500", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{`${r.target} · ${r.reason}`}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{`reported by ${r.reporter}`}</div></div>
+                  <span style={{fontSize: "12px", color: "#8E8E96", flex: "none"}}>{ago(r.createdAt)}</span></div>))}
+            </section>
             <section style={card}>
               <div style={{display: "flex"}}><h3 style={cardTitle}>{"Waiting orders"}</h3><Link style={{marginLeft: "auto", fontSize: "13px"}} to="/owner/store">{"View all"}</Link></div>
               {d && d.pending.length === 0 && <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Nothing waiting."}</div>}
@@ -333,6 +346,84 @@ function AdminDashboard() {
   );
 }
 
+type SReport = { id: string; reporter: string; target: string; reason: string; status: string; note: string | null; handledBy: string | null; handledAt: number | null; createdAt: number; times: number };
+type SBan = { name: string; reason: string; until: number | null; byName: string; createdAt: number };
+const head36 = (name: string) => `https://mc-heads.net/avatar/${encodeURIComponent(name)}/36`;
+const SKIN = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
+const BAN_TIMES: [string, number | null][] = [["1 day", 24], ["7 days", 168], ["30 days", 720], ["Forever", null]];
+
+/** The design's Reports board: /report from the game, with Ban / Dismiss. */
+function AdminReports() {
+  const site = useSite();
+  const [tab, setTab] = useState<"open" | "closed" | "bans">("open");
+  const [list, setList] = useState<SReport[] | null>(null);
+  const [bans, setBans] = useState<SBan[] | null>(null);
+  const [open, setOpen] = useState(0);
+  const [banning, setBanning] = useState<string | null>(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => {
+    if (tab === "bans") api<{ bans: SBan[] }>(`/owner/servers/${site.id}/bans`).then((r) => setBans(r.bans)).catch(() => setBans([]));
+    else api<{ reports: SReport[]; open: number }>(`/owner/servers/${site.id}/reports?status=${tab}`).then((r) => { setList(r.reports); setOpen(r.open); window.dispatchEvent(new Event("admin-counts")); }).catch(() => setList([]));
+  }, [site.id, tab]);
+  useEffect(() => { setList(null); load(); }, [load]);
+  const set = (r: SReport, status: string) => api(`/owner/servers/${site.id}/reports/${r.id}`, { method: "PATCH", body: { status } }).then(load).catch((e: Error) => setErr(e.message));
+  const ban = (r: SReport, hours: number | null) => api(`/owner/servers/${site.id}/bans`, { body: { name: r.target, reason: r.reason, hours, report: r.id } }).then(() => { setBanning(null); load(); }).catch((e: Error) => setErr(e.message));
+  const unban = (name: string) => api(`/owner/servers/${site.id}/bans/${name}`, { method: "DELETE" }).then(load).catch((e: Error) => setErr(e.message));
+  const seg = (on: boolean): CSSProperties => ({height: "34px", padding: "0 14px", borderRadius: "4px", border: "0", fontSize: "13px", background: on ? "#222226" : "transparent", color: on ? "#EDEDEF" : "#8E8E96", cursor: "pointer"});
+  const blue: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#4F5BEA", color: "#FFFFFF", fontSize: "14px", fontWeight: "600", cursor: "pointer"};
+  const grey: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#222226", color: "#EDEDEF", fontSize: "14px", cursor: "pointer"};
+  const face = (name: string) => <img alt="" height="36" src={head36(name)} onError={(e) => { e.currentTarget.src = SKIN; }} style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="36" />;
+  return (
+    <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}>
+      <AdminHeader title="Reports" />
+      <div className="site-pad" style={{padding: "8px 28px 28px", display: "flex", flexDirection: "column", gap: "20px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}>
+        <div style={{display: "flex", gap: "12px", alignItems: "center", flexWrap: "wrap"}}>
+          <div role="tablist" style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "6px", background: "#121214", alignSelf: "flex-start"}}>
+            <button type="button" role="tab" aria-selected={tab === "open"} onClick={() => setTab("open")} style={seg(tab === "open")}>{`Open ${open || ""}`.trim()}</button>
+            <button type="button" role="tab" aria-selected={tab === "closed"} onClick={() => setTab("closed")} style={seg(tab === "closed")}>{"Resolved"}</button>
+            <button type="button" role="tab" aria-selected={tab === "bans"} onClick={() => setTab("bans")} style={seg(tab === "bans")}>{"Bans"}</button>
+          </div>
+          <span style={{fontSize: "13px", color: "#8E8E96"}}>{"Players send these with /report <player> <reason> in game (plugin 0.8.0+)."}</span>
+        </div>
+        {err && <div role="alert" style={{fontSize: "13px", color: "#FF8A5B"}}>{err}</div>}
+        {tab !== "bans" && list && list.length === 0 && <div style={{padding: "16px 0", borderTop: "1px solid #1C1C1F", fontSize: "14px", color: "#8E8E96"}}>{tab === "open" ? "No open reports. Nice." : "Nothing handled yet."}</div>}
+        {tab !== "bans" && <div className="site-grid" style={{display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "16px"}}>
+          {list?.map((r) => {
+            const urgent = r.times >= 3 || /x-?ray|hack|cheat|fly|kill ?aura|dupe/i.test(r.reason);
+            return (
+              <article key={r.id} style={{padding: "16px 0", display: "flex", flexDirection: "column", gap: "12px", borderTop: "1px solid #1C1C1F", minWidth: "0"}}>
+                <div style={{display: "flex", alignItems: "center", gap: "10px"}}>{face(r.target)}
+                  <div style={{flex: "1", minWidth: "0"}}><div style={{fontWeight: "500"}}>{r.target}{r.times > 1 && <span style={{color: "#8E8E96", fontWeight: "400"}}>{` · reported ${r.times}×`}</span>}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{`Reported by ${r.reporter} · ${ago(r.createdAt)}`}</div></div>
+                  <span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#EDEDEF", flex: "none"}}><span style={{width: "7px", height: "7px", borderRadius: "50%", background: r.status === "open" ? (urgent ? "#FF8A5B" : "#FBBF24") : r.status === "resolved" ? "#4ADE80" : "#55555C"}} />{r.status === "open" ? (urgent ? "Urgent" : "Open") : r.status === "resolved" ? "Resolved" : "Dismissed"}</span>
+                </div>
+                <div style={{fontSize: "14px", color: "#C9C9D1", lineHeight: "1.6", overflowWrap: "anywhere"}}>{r.reason}</div>
+                {r.status !== "open" ? <div style={{display: "flex", alignItems: "center", gap: "10px", fontSize: "13px", color: "#8E8E96", flexWrap: "wrap"}}>{`${r.note ? `${r.note} · ` : ""}by ${r.handledBy ?? "staff"}${r.handledAt ? ` · ${ago(r.handledAt)}` : ""}`}<button type="button" onClick={() => set(r, "open")} style={{...grey, height: "30px", padding: "0 12px", fontSize: "13px"}}>{"Reopen"}</button></div>
+                  : banning === r.id ? <div style={{display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{`Ban ${r.target} for`}</span>{BAN_TIMES.map(([t, h]) => <button key={t} type="button" onClick={() => ban(r, h)} style={h === null ? blue : grey}>{t}</button>)}<button type="button" onClick={() => setBanning(null)} style={{...grey, background: "transparent", color: "#8E8E96"}}>{"Cancel"}</button></div>
+                  : <div style={{display: "flex", gap: "8px", flexWrap: "wrap"}}>
+                    <button type="button" onClick={() => setBanning(r.id)} style={blue}>{"Ban"}</button>
+                    <button type="button" onClick={() => set(r, "resolved")} style={grey}>{"Resolved"}</button>
+                    <Link to={`/u/${r.target}`} style={{...grey, display: "inline-flex", alignItems: "center", textDecoration: "none"}}>{"Profile"}</Link>
+                    <button type="button" onClick={() => set(r, "dismissed")} style={grey}>{"Dismiss"}</button>
+                  </div>}
+              </article>);
+          })}
+        </div>}
+        {tab === "bans" && bans && (bans.length === 0
+          ? <div style={{padding: "16px 0", borderTop: "1px solid #1C1C1F", fontSize: "14px", color: "#8E8E96"}}>{"Nobody is banned on this server."}</div>
+          : <div style={{borderRadius: "6px", background: "#121214", overflowX: "auto"}}><div style={{minWidth: "620px"}}>
+            {bans.map((b, i) => (
+              <div key={b.name} className="keep-grid" style={{display: "grid", gridTemplateColumns: "1.2fr 2fr .9fr 100px", gap: "16px", alignItems: "center", padding: "0 20px", minHeight: "60px", borderTop: i ? "1px solid #1C1C1F" : "0", fontSize: "14px"}}>
+                <div style={{display: "flex", alignItems: "center", gap: "10px", minWidth: "0"}}>{face(b.name)}<span style={{overflow: "hidden", textOverflow: "ellipsis"}}>{b.name}</span></div>
+                <div style={{color: "#C9C9D1", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}} title={b.reason}>{b.reason || "—"}</div>
+                <div style={{color: "#8E8E96", fontSize: "13px"}}>{b.until ? `until ${new Date(b.until).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "forever"}</div>
+                <div style={{display: "flex", justifyContent: "flex-end"}}><button type="button" onClick={() => unban(b.name)} style={{...grey, height: "32px", padding: "0 12px", fontSize: "13px"}}>{"Unban"}</button></div>
+              </div>))}
+          </div></div>)}
+      </div>
+    </main>
+  );
+}
+
 function AdminBranding() {
   const site = useSite();
   return <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}><div className="site-pad" style={{padding: "12px 28px 28px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}><BrandingEditor serverId={site.id} serverName={site.name} /></div></main>;
@@ -345,6 +436,7 @@ export default function ServerSite() {
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminDashboard />} />
         <Route path="branding" element={<AdminBranding />} />
+        <Route path="reports" element={<AdminReports />} />
         <Route path="*" element={<AdminDashboard />} />
       </Route>
       <Route element={<Layout />}>

@@ -54,6 +54,8 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
         api = new PlaymnApi(getConfig().getString("api-url", "https://playmn.playmn.workers.dev"), getPluginMeta().getVersion());
         var g = getCommand("g");
         if (g != null) g.setExecutor(this);
+        var rep = getCommand("report");
+        if (rep != null) { rep.setExecutor(this); rep.setTabCompleter(this); }
         var cmd = getCommand("playmn");
         if (cmd != null) {
             cmd.setExecutor(this);
@@ -139,9 +141,10 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
                     String n = res.body().get("server").getAsString();
                     Bukkit.getScheduler().runTask(this, () -> { getConfig().set("server-name", n); saveConfig(); });
                 }
-                if (enforceBans() && res.body() != null && res.body().has("kick")) {
+                if (res.body() != null && res.body().has("kick")) {
                     for (var el : res.body().getAsJsonArray("kick")) {
                         JsonObject k = el.getAsJsonObject();
+                        if (!enforceBans() && !(k.has("local") && k.get("local").getAsBoolean())) continue;
                         String name = k.get("name").getAsString(), msg = k.get("message").getAsString();
                         checked.put(name.toLowerCase(Locale.ROOT), Map.entry(msg, System.currentTimeMillis()));
                         Bukkit.getScheduler().runTask(this, () -> {
@@ -258,6 +261,37 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
         });
     }
 
+    private final java.util.Map<String, Long> lastPlayerReport = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** /report <player> <reason> — goes to the server's Playmn admin panel; staff online see it right away. */
+    private void report(CommandSender sender, String[] args) {
+        if (!(sender instanceof Player p)) { say(sender, "Only players can use /report.", NamedTextColor.YELLOW); return; }
+        if (args.length < 2) { say(sender, "Usage: /report <player> <reason>", NamedTextColor.YELLOW); return; }
+        if (apiKey().isBlank()) { say(sender, "Reports aren't set up on this server.", NamedTextColor.YELLOW); return; }
+        if (args[0].equalsIgnoreCase(p.getName())) { say(sender, "You can't report yourself.", NamedTextColor.YELLOW); return; }
+        Long last = lastPlayerReport.get(p.getName());
+        if (last != null && System.currentTimeMillis() - last < 60_000) { say(sender, "Wait a minute before reporting again.", NamedTextColor.YELLOW); return; }
+        lastPlayerReport.put(p.getName(), System.currentTimeMillis());
+        String reason = String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length));
+        JsonObject body = new JsonObject();
+        body.addProperty("reporter", p.getName());
+        body.addProperty("player", args[0]);
+        body.addProperty("reason", reason);
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                PlaymnApi.Result res = api.post("/plugin/report", body, apiKey());
+                Bukkit.getScheduler().runTask(this, () -> {
+                    if (!res.ok()) { say(sender, res.error(), NamedTextColor.RED); return; }
+                    say(sender, "Thanks. Staff will look at your report on " + args[0] + ".", NamedTextColor.GREEN);
+                    Component line = Component.text("[Report] ", NamedTextColor.RED).append(Component.text(p.getName() + " → " + args[0] + ": " + reason, NamedTextColor.GRAY));
+                    for (Player s : Bukkit.getOnlinePlayers()) if (s.hasPermission("playmn.staff") && s != p) s.sendMessage(line);
+                });
+            } catch (Exception e) {
+                Bukkit.getScheduler().runTask(this, () -> say(sender, "Couldn't reach Playmn. Try again soon.", NamedTextColor.RED));
+            }
+        });
+    }
+
     private void tell(String player, String text, NamedTextColor color) {
         Player p = Bukkit.getPlayerExact(player);
         if (p != null && !text.isEmpty()) p.sendMessage(Component.text("[Playmn Ranked] ", NamedTextColor.BLUE).append(Component.text(text, color)));
@@ -347,7 +381,7 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onPreLogin(AsyncPlayerPreLoginEvent event) {
         String key = apiKey();
-        if (key.isBlank() || !enforceBans()) return;
+        if (key.isBlank()) return; // this server's own bans are always checked; network bans only when enforced
         String name = event.getName();
         String id = name.toLowerCase(Locale.ROOT);
         var hit = checked.get(id);
@@ -360,7 +394,9 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
             try {
                 PlaymnApi.Result res = api.post("/plugin/check", body, key);
                 if (!res.ok() || res.body() == null) return; // Playmn trouble: let them in
-                kick = res.body().get("banned").getAsBoolean() ? res.body().get("message").getAsString() : "";
+                boolean banned = res.body().get("banned").getAsBoolean();
+                boolean local = res.body().has("local") && res.body().get("local").getAsBoolean();
+                kick = banned && (local || enforceBans()) ? res.body().get("message").getAsString() : "";
                 checked.put(id, Map.entry(kick, System.currentTimeMillis()));
             } catch (Exception e) {
                 return; // can't reach Playmn: let them in
@@ -390,6 +426,7 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
             Bukkit.broadcast(globalLine(serverName(), p.getName(), text));
             return true;
         }
+        if (command.getName().equalsIgnoreCase("report")) { report(sender, args); return true; }
         String sub = args.length == 0 ? "status" : args[0].toLowerCase(Locale.ROOT);
         switch (sub) {
             case "link" -> {
@@ -462,6 +499,9 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
+        if (command.getName().equalsIgnoreCase("report")) {
+            return args.length == 1 ? Bukkit.getOnlinePlayers().stream().map(Player::getName).filter(n -> n.toLowerCase(Locale.ROOT).startsWith(args[0].toLowerCase(Locale.ROOT)) && !n.equals(sender.getName())).toList() : List.of();
+        }
         return args.length == 1 ? List.of("link", "status", "unlink", "match", "award").stream().filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList() : List.of();
     }
 }

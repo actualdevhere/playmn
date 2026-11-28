@@ -15,7 +15,14 @@ commands:
     usage: /g <message>
     aliases: [global]
     permission: playmn.global
+  report:
+    description: Report a player to this server's staff (goes to the Playmn admin panel).
+    usage: /report <player> <reason>
+    permission: playmn.report
 permissions:
+  playmn.report:
+    description: Use /report.
+    default: true
   playmn.admin:
     description: Link and manage the Playmn connection.
     default: op
