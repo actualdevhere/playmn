@@ -539,7 +539,7 @@ function AdminModes() {
 
 /** An owner page shown inside the admin panel, scoped to this server. */
 function OwnerPage({ children }: { children: ReactNode }) {
-  return <div className="site-pad" style={{flex: "1", minWidth: "0", display: "flex", padding: "12px 20px 28px", boxSizing: "border-box"}}><Suspense fallback={<div aria-busy="true" />}>{children}</Suspense></div>;
+  return <div className="site-pad in-admin" style={{flex: "1", minWidth: "0", display: "flex", padding: "0 20px 28px", boxSizing: "border-box", maxWidth: "1196px"}}><Suspense fallback={<div aria-busy="true" />}>{children}</Suspense></div>;
 }
 
 function AdminBranding() {

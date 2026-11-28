@@ -236,3 +236,10 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 @media (max-width: 520px) {
   .page-enter .one-col-phone.one-col-phone[style][class] { grid-template-columns: minmax(0, 1fr) !important; }
 }
+
+/* Owner pages shown inside a server's admin panel get the design's admin header:
+   a 64px title row with an 18px title, like Dashboard, Reports and Modes. */
+.in-admin > main { padding-top: 0 !important; }
+.in-admin > main > :first-child { min-height: 64px; box-sizing: border-box; align-items: center !important; }
+.in-admin [style*="font-size: 26px"] { font-size: 18px !important; font-weight: 600 !important; letter-spacing: 0 !important; }
+.in-admin > main > :first-child img[width="36"] { width: 34px !important; height: 34px !important; }
