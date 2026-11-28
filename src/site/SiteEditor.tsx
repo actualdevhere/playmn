@@ -99,6 +99,8 @@ export default function SiteEditor() {
   const [zoom, setZoom] = useState(0.75);
   const [phone, setPhone] = useState(false);
   const [msg, setMsg] = useState("");
+  // Phones: one pane at a time (page, add blocks, edit the selected block).
+  const [pane, setPane] = useState<"page" | "add" | "edit">("page");
   const past = useRef<Block[][]>([]), future = useRef<Block[][]>([]);
   useEffect(() => { api<{ site: Site }>(`/site/${slug}`).then((r) => { setSite(r.site); const b = (r.site.layout?.blocks as Block[] | undefined) ?? defaultLayout(r.site); setBlocksRaw(b); setSaved(JSON.stringify(b)); setSel(b[0]?.id ?? null); document.title = `Editor · ${r.site.name}`; }).catch(() => {}); }, [slug]);
   if (loaded && !user) return <Navigate to={loginPath(`/s/${slug}/admin/editor`)} replace />;
@@ -112,7 +114,7 @@ export default function SiteEditor() {
   const cur = idx >= 0 ? blocks[idx] : null;
   const dirty = JSON.stringify(blocks) !== saved;
   const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= blocks.length) return; const n = [...blocks]; [n[i], n[j]] = [n[j], n[i]]; setBlocks(n); };
-  const add = (type: string) => { const b: Block = { id: `${type}-${uid()}`, type, props: BLOCKS[type].defaults(site) }; const at = idx >= 0 ? idx + 1 : blocks.length; setBlocks([...blocks.slice(0, at), b, ...blocks.slice(at)]); setSel(b.id); };
+  const add = (type: string) => { const b: Block = { id: `${type}-${uid()}`, type, props: BLOCKS[type].defaults(site) }; const at = idx >= 0 ? idx + 1 : blocks.length; setBlocks([...blocks.slice(0, at), b, ...blocks.slice(at)]); setSel(b.id); setPane("page"); };
   const dup = () => { if (!cur) return; const b = { ...cur, id: `${cur.type}-${uid()}`, props: JSON.parse(JSON.stringify(cur.props)) }; setBlocks([...blocks.slice(0, idx + 1), b, ...blocks.slice(idx + 1)]); setSel(b.id); };
   const del = () => { if (!cur) return; setBlocks(blocks.filter((b) => b.id !== cur.id)); setSel(blocks[idx + 1]?.id ?? blocks[idx - 1]?.id ?? null); };
   const hide = () => cur && setBlocks(blocks.map((b) => (b.id === cur.id ? { ...b, hidden: b.hidden ? undefined : phone ? "phone" : "desktop" } : b)));
@@ -122,12 +124,15 @@ export default function SiteEditor() {
 
   return (
     <>
-      <style>{"body{margin:0;background:#0A0A0B} a{color:#60A5FA} a:hover{color:#93C5FD} button{font-family:inherit}"}</style>
-      <div style={{width: "100vw", height: "100vh", boxSizing: "border-box", padding: "12px", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF", display: "flex", flexDirection: "column", gap: "12px"}}>
-        <header style={{height: "56px", flex: "none", padding: "0 12px", borderRadius: "14px", background: "#121214", display: "flex", alignItems: "center", gap: "10px"}}>
+      <style>{"body{margin:0;background:#0A0A0B} a{color:#60A5FA} a:hover{color:#93C5FD} button{font-family:inherit} .ed-tabs{display:none}"
+        + " @media (max-width:820px){.ed-root{padding:8px!important;gap:8px!important;height:100dvh!important}.ed-head{padding:0 6px!important;gap:6px!important}.ed-hide-phone{display:none!important}"
+        + ".ed-left,.ed-right{width:auto!important;flex:1 1 auto!important;min-height:0;display:none!important}.ed-root[data-pane=add] .ed-left{display:flex!important}.ed-root[data-pane=edit] .ed-right{display:flex!important}"
+        + ".ed-root:not([data-pane=page]) .ed-canvas{display:none!important}.ed-canvas{padding:44px 10px 16px!important}.ed-tabs{display:flex}}"}</style>
+      <div className="ed-root" data-pane={pane} style={{width: "100vw", height: "100vh", boxSizing: "border-box", padding: "12px", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF", display: "flex", flexDirection: "column", gap: "12px"}}>
+        <header className="ed-head" style={{height: "56px", flex: "none", padding: "0 12px", borderRadius: "14px", background: "#121214", display: "flex", alignItems: "center", gap: "10px"}}>
           <Link aria-label="Exit editor" style={{display: "flex"}} to={`/s/${slug}/admin`}><span aria-hidden="true" style={iconBtn}>{EDITOR_ICONS.Exit}</span></Link>
-          {site.logo ? <img src={site.logo} alt={`${site.name} logo`} width="26" height="26" style={{width: "26px", height: "26px", flex: "none", objectFit: "contain"}} /> : <span style={{width: "26px", height: "26px", borderRadius: "6px", background: site.accent, fontSize: "13px", fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{site.name[0].toUpperCase()}</span>}
-          <span style={{height: "34px", padding: "0 12px", borderRadius: "8px", background: "#0A0A0B", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px"}}>{EDITOR_ICONS.Page}{"Home"}<span style={{color: "#8E8E96"}}>{"▾"}</span></span>
+          {site.logo ? <img className="ed-hide-phone" src={site.logo} alt={`${site.name} logo`} width="26" height="26" style={{width: "26px", height: "26px", flex: "none", objectFit: "contain"}} /> : <span className="ed-hide-phone" style={{width: "26px", height: "26px", borderRadius: "6px", background: site.accent, fontSize: "13px", fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{site.name[0].toUpperCase()}</span>}
+          <span className="ed-hide-phone" style={{height: "34px", padding: "0 12px", borderRadius: "8px", background: "#0A0A0B", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px"}}>{EDITOR_ICONS.Page}{"Home"}<span style={{color: "#8E8E96"}}>{"▾"}</span></span>
           <span style={{marginLeft: "12px", display: "flex", gap: "2px", padding: "3px", borderRadius: "10px", background: "#0A0A0B"}}>
             <button type="button" aria-label="Desktop" aria-pressed={!phone} onClick={() => setPhone(false)} style={{width: "30px", height: "30px", borderRadius: "8px", border: "0", background: phone ? "transparent" : "#222226", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer"}}>{EDITOR_ICONS.Desktop}</button>
             <button type="button" aria-label="Phone" aria-pressed={phone} onClick={() => setPhone(true)} style={{width: "30px", height: "30px", borderRadius: "8px", border: "0", background: phone ? "#222226" : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", color: "#EDEDEF"}}><svg width="14" height="16" viewBox="0 0 14 20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="1" y="1" width="12" height="18" rx="2.5" /><path d="M5.5 16h3" strokeLinecap="round" /></svg></button>
@@ -136,13 +141,13 @@ export default function SiteEditor() {
             <button type="button" aria-label="Undo" onClick={undo} disabled={!past.current.length} style={{...iconBtn, opacity: past.current.length ? 1 : 0.4}}>{EDITOR_ICONS.Undo}</button>
             <button type="button" aria-label="Redo" onClick={redo} disabled={!future.current.length} style={{...iconBtn, opacity: future.current.length ? 1 : 0.4}}>{EDITOR_ICONS.Redo}</button>
           </span>
-          <button type="button" title="Zoom" onClick={() => setZoom(zoom === 0.75 ? 1 : zoom === 1 ? 0.5 : 0.75)} style={{fontSize: "13px", color: "#8E8E96", padding: "0 8px", border: "0", background: "transparent", cursor: "pointer"}}>{`${zoom * 100}%`}</button>
+          <button type="button" className="ed-hide-phone" title="Zoom" onClick={() => setZoom(zoom === 0.75 ? 1 : zoom === 1 ? 0.5 : 0.75)} style={{fontSize: "13px", color: "#8E8E96", padding: "0 8px", border: "0", background: "transparent", cursor: "pointer"}}>{`${zoom * 100}%`}</button>
           {msg && <span role="status" style={{fontSize: "13px", color: msg === "Published" ? "#4ADE80" : "#FF8A5B"}}>{msg}</span>}
-          <a href={`/s/${slug}`} target="_blank" rel="noopener noreferrer" style={{height: "38px", padding: "0 16px", borderRadius: "4px", border: "1px solid #2A2A2F", background: "#121214", color: "#EDEDEF", fontSize: "14px", display: "inline-flex", alignItems: "center", gap: "8px", boxSizing: "border-box", textDecoration: "none"}}>{EDITOR_ICONS.Preview}{"Preview"}</a>
+          <a href={`/s/${slug}`} target="_blank" rel="noopener noreferrer" style={{height: "38px", padding: "0 16px", borderRadius: "4px", border: "1px solid #2A2A2F", background: "#121214", color: "#EDEDEF", fontSize: "14px", display: "inline-flex", alignItems: "center", gap: "8px", boxSizing: "border-box", textDecoration: "none"}}>{EDITOR_ICONS.Preview}<span className="ed-hide-phone">{"Preview"}</span></a>
           <button type="button" onClick={publish} disabled={!dirty} style={{height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: BLUE, color: "#FFFFFF", fontSize: "14px", fontWeight: "600", cursor: dirty ? "pointer" : "default", opacity: dirty ? 1 : 0.6}}>{"Publish"}</button>
         </header>
         <div style={{flex: "1", minHeight: "0", display: "flex", gap: "12px"}}>
-          <aside style={{width: "272px", flex: "none", padding: "14px", boxSizing: "border-box", borderRadius: "14px", background: "#121214", display: "flex", flexDirection: "column", gap: "12px", overflow: "hidden"}}>
+          <aside className="ed-left" style={{width: "272px", flex: "none", padding: "14px", boxSizing: "border-box", borderRadius: "14px", background: "#121214", display: "flex", flexDirection: "column", gap: "12px", overflow: "hidden"}}>
             <div style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "10px", background: "#0A0A0B"}}>
               {(["blocks", "layers", "pages"] as const).map((t) => (
                 <button key={t} type="button" aria-pressed={left === t} onClick={() => setLeft(t)} style={{flex: "1", height: "30px", borderRadius: "8px", display: "flex", alignItems: "center", justifyContent: "center", gap: "6px", fontSize: "13px", background: left === t ? "#222226" : "transparent", color: left === t ? "#EDEDEF" : "#8E8E96", border: "0", cursor: "pointer", padding: "0"}}>
@@ -175,7 +180,7 @@ export default function SiteEditor() {
               </div>
             ))}
           </aside>
-          <div style={{flex: "1", minWidth: "0", borderRadius: "14px", background: "#060607", padding: "56px 40px 24px", overflow: "auto", display: "flex", justifyContent: "center", boxSizing: "border-box"}}>
+          <div className="ed-canvas" style={{flex: "1", minWidth: "0", borderRadius: "14px", background: "#060607", padding: "56px 40px 24px", overflow: "auto", display: "flex", justifyContent: "center", boxSizing: "border-box"}}>
             <div style={{width: `${100 / zoom}%`, maxWidth: phone ? "390px" : `${820 / zoom}px`, flex: "none", transform: `scale(${zoom})`, transformOrigin: "top center", height: "fit-content"}}>
               <div style={{width: "100%", padding: "18px", boxSizing: "border-box", borderRadius: "14px", background: "#0A0A0B", boxShadow: "0 0 0 1px #222226", display: "flex", flexDirection: "column", gap: "14px"}}>
                 {blocks.map((b, i) => {
@@ -199,7 +204,7 @@ export default function SiteEditor() {
               </div>
             </div>
           </div>
-          <aside style={{width: "300px", flex: "none", padding: "16px", boxSizing: "border-box", borderRadius: "14px", background: "#121214", display: "flex", flexDirection: "column", gap: "18px", overflowY: "auto"}}>
+          <aside className="ed-right" style={{width: "300px", flex: "none", padding: "16px", boxSizing: "border-box", borderRadius: "14px", background: "#121214", display: "flex", flexDirection: "column", gap: "18px", overflowY: "auto"}}>
             {cur ? <>
               <div style={{display: "flex", alignItems: "center", gap: "8px"}}>{labelIcon(cur.type)}<span style={{fontSize: "15px", fontWeight: "600", flex: "1"}}>{BLOCKS[cur.type]?.label}</span>
                 <button type="button" aria-label="Duplicate" onClick={dup} style={iconBtn}>{EDITOR_ICONS.Duplicate}</button>
@@ -211,6 +216,10 @@ export default function SiteEditor() {
             </> : <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Click a block on the page to edit it."}</div>}
           </aside>
         </div>
+        <nav className="ed-tabs" aria-label="Editor" style={{flex: "none", gap: "4px", padding: "4px", borderRadius: "12px", background: "#121214"}}>
+          {([["page", "Page"], ["add", "Add block"], ["edit", cur ? `Edit ${BLOCKS[cur.type]?.label ?? ""}` : "Edit"]] as const).map(([k, t]) => (
+            <button key={k} type="button" aria-pressed={pane === k} onClick={() => setPane(k)} style={{flex: "1", height: "40px", borderRadius: "9px", border: "0", fontSize: "14px", fontWeight: pane === k ? "600" : "500", background: pane === k ? "#222226" : "transparent", color: pane === k ? "#EDEDEF" : "#8E8E96", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{t}</button>))}
+        </nav>
       </div>
     </>
   );

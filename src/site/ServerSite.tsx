@@ -11,6 +11,7 @@ import { BrandingEditor } from "../screens/OwnerBranding";
 import { Blocks, defaultLayout, renderBlock, type Block } from "./blocks";
 import SiteEditor from "./SiteEditor";
 import { loginPath, useSession } from "../lib/session";
+import { PhoneMenu } from "../components/phone-menu";
 
 export type Site = {
   id: string; layout?: { blocks: Block[] } | null;
@@ -92,7 +93,7 @@ function Layout() {
   return (
     <div className="side-frame" style={{width: "100%", boxSizing: "border-box", minHeight: "100vh", display: "flex", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF"}}>
       <style>{`body{margin:0;background:#0A0A0B} a{color:#60A5FA} a:hover{color:#93C5FD} button{font-family:inherit} .site-accent{background:${site.accent}!important} @media (max-width:720px){.site-search{display:none!important}.hide-phone{display:none}.site-grid{grid-template-columns:minmax(0,1fr)!important}.site-pad{padding-left:16px!important;padding-right:16px!important}}`}</style>
-      <nav className="side-menu" aria-label="Main" style={{width: "232px", flex: "none", boxSizing: "border-box", margin: "12px 0 12px 12px", padding: "18px 12px", borderRadius: "14px", background: "#121214", boxShadow: "0 8px 24px rgba(0,0,0,.35)", display: "flex", flexDirection: "column", gap: "2px", position: "sticky", top: "12px", height: "calc(100vh - 24px)"}}>
+      <nav className="side-menu" aria-label="Main" style={{width: "232px", flex: "none", boxSizing: "border-box", margin: "12px 0 12px 12px", padding: "18px 12px", borderRadius: "14px", background: "#121214", boxShadow: "0 8px 24px rgba(0,0,0,.35)", display: "flex", flexDirection: "column", gap: "2px", position: "sticky", top: "12px", height: "calc(100vh - 24px)"}}><PhoneMenu />
         <Link style={{display: "flex", alignItems: "center", gap: "10px", padding: "0 8px 18px", textDecoration: "none", color: "#EDEDEF"}} to={`/s/${slug}`}>
           {site.logo ? <img alt={`${site.name} logo`} height="28" src={site.logo} style={{width: "28px", height: "28px", flex: "none", objectFit: "contain"}} width="28" /> : <span className="site-accent" style={{width: "28px", height: "28px", flex: "none", borderRadius: "7px", fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{site.name[0].toUpperCase()}</span>}
           <span style={{fontSize: "18px", fontWeight: "700", letterSpacing: "-0.02em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{site.name}</span>
@@ -236,7 +237,7 @@ function AdminLayout() {
   return (
     <div className="side-frame" style={{width: "100%", boxSizing: "border-box", minHeight: "100vh", display: "flex", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF"}}>
       <style>{"body{margin:0;background:#0A0A0B} a{color:#60A5FA} a:hover{color:#93C5FD} button{font-family:inherit} @media (max-width:720px){.site-grid{grid-template-columns:minmax(0,1fr)!important}.site-pad{padding-left:16px!important;padding-right:16px!important}.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}"}</style>
-      <nav className="side-menu" aria-label="Admin" style={{width: "232px", flex: "none", boxSizing: "border-box", margin: "12px 0 12px 12px", padding: "18px 12px", borderRadius: "14px", background: "#121214", boxShadow: "0 8px 24px rgba(0,0,0,.35)", display: "flex", flexDirection: "column", gap: "2px", position: "sticky", top: "12px", height: "calc(100vh - 24px)", overflowY: "auto"}}>
+      <nav className="side-menu" aria-label="Admin" style={{width: "232px", flex: "none", boxSizing: "border-box", margin: "12px 0 12px 12px", padding: "18px 12px", borderRadius: "14px", background: "#121214", boxShadow: "0 8px 24px rgba(0,0,0,.35)", display: "flex", flexDirection: "column", gap: "2px", position: "sticky", top: "12px", height: "calc(100vh - 24px)", overflowY: "auto"}}><PhoneMenu />
         <div style={{display: "flex", alignItems: "center", gap: "10px", padding: "0 8px 6px"}}>
           {site.logo ? <img alt={`${site.name} logo`} height="28" src={site.logo} style={{width: "28px", height: "28px", flex: "none", objectFit: "contain"}} width="28" /> : <span style={{width: "28px", height: "28px", flex: "none", borderRadius: "7px", background: site.accent, fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{site.name[0].toUpperCase()}</span>}
           <span style={{fontSize: "18px", fontWeight: "700", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{site.name}</span>
@@ -301,7 +302,8 @@ function PlayersCard({ serverId }: { serverId: string }) {
       <div role="img" aria-label="Players online over time" style={{display: "flex", alignItems: "flex-end", gap: n > 24 ? "3px" : "4px", height: "160px"}}>
         {bars.map((b, i) => <span key={b.t} title={`${label(b.t)}: ${b.v} players`} style={{flex: "1", minWidth: "0", height: `${Math.max(2, Math.round((b.v / max) * 150))}px`, borderRadius: "3px 3px 0 0", background: i === n - 1 ? "#4F5BEA" : b.v ? "#2E3460" : "#19191C", transition: "height .4s"}} />)}
       </div>
-      <div style={{display: "flex", justifyContent: "space-between", fontSize: "12px", color: "#8E8E96"}}><span>{label(bars[0].t)}</span><span>{points && !points.length ? "No data yet: it fills in while the plugin reports." : ""}</span><span>{"now"}</span></div>
+      <div style={{display: "flex", justifyContent: "space-between", fontSize: "12px", color: "#8E8E96"}}><span>{label(bars[0].t)}</span><span>{"now"}</span></div>
+      {points && !points.length && <div style={{fontSize: "12px", color: "#8E8E96", marginTop: "-8px"}}>{"No data yet: it fills in while the plugin reports."}</div>}
     </section>
   );
 }

@@ -50,7 +50,7 @@ export default function PlaymnDash() {
         <div style={{padding: "20px 0 0", borderTop: "1px solid #19191C"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Discord members"}</span><div style={{marginTop: "10px", fontSize: "28px", fontWeight: "700", letterSpacing: "-0.02em"}}>{"—"}</div><div style={{marginTop: "6px", fontSize: "13px", color: "#8E8E96", minHeight: "16px"}}>{"Bot not added"}</div></div>
       </div>
       <div style={{display: "grid", gridTemplateColumns: "1fr 300px", gap: "14px", alignItems: "start"}}>
-        <div style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "14px"}}>
+        <div className="one-col-phone" style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "14px"}}>
           {servers?.map((s, i) => <ServerCard key={s.id} s={s} i={i} />)}
           <Link style={{borderRadius: "16px", background: "#121214", boxShadow: "inset 0 0 0 1px #222226", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "10px", color: "#8E8E96", textDecoration: "none", fontSize: "14px", minHeight: "300px"}} to="/setup"><span style={{width: "44px", height: "44px", borderRadius: "12px", background: "#19191C", display: "flex", alignItems: "center", justifyContent: "center"}}><svg width="20" height="20" viewBox="0 0 24 24" fill="#EDEDEF" style={{color: "#EDEDEF", flex: "none"}} aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg></span>{servers?.length ? "New server" : "Create your first server"}</Link>
         </div>

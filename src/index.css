@@ -13,12 +13,6 @@ body { margin: 0; background: #0a0a0b; }
   .pm-nav { order: 3; flex-basis: 100%; overflow-x: auto; }
 }
 
-/* Owner dashboard on small screens: the sidebar becomes a scrolling row above the page. */
-@media (max-width: 900px) {
-  .owner-frame { flex-direction: column; }
-  .owner-aside { width: auto !important; flex-direction: row !important; overflow-x: auto; align-items: center; }
-  .owner-aside > * { flex: none; }
-}
 @media (max-width: 900px) { .setup-grid { grid-template-columns: 1fr !important; } }
 @media (max-width: 900px) {
   .server-hero { flex-wrap: wrap; left: 16px !important; right: 16px !important; }
@@ -115,27 +109,39 @@ button[style*="background: transparent"][style*="border-radius"]:hover:not([role
   @keyframes breathe { 0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, .45); } 50% { box-shadow: 0 0 0 4px rgba(74, 222, 128, 0); } }
 }
 
+.phone-menu-btn { display: none; }
+
 /* ───────────── Phones and small tablets ─────────────
    Pages keep the design's desktop markup (inline styles), so these rules adapt it by pattern. */
 @media (max-width: 900px) {
-  /* Sidebar areas (Cubiq site, Cubiq admin, super-admin, owner): menu becomes a scrolling bar on top. */
+  /* Sidebars (server site, server admin, owner, super-admin): a slim sticky bar with the logo and ☰;
+     ☰ opens the whole menu as a drawer (components/phone-menu.tsx). */
   .side-frame, .owner-frame { flex-direction: column !important; padding: 8px !important; gap: 8px !important; }
   .side-menu, .owner-aside {
-    width: auto !important; height: auto !important; margin: 0 !important; position: static !important;
-    flex-direction: row !important; align-items: center !important; overflow-x: auto; gap: 4px !important;
-    padding: 8px !important; scrollbar-width: none;
+    width: auto !important; height: auto !important; margin: 0 !important;
+    position: sticky !important; top: 8px !important; z-index: 60;
+    flex-direction: column !important; align-items: stretch !important;
+    max-height: 56px; overflow: hidden !important; padding: 10px 56px 10px 12px !important; box-sizing: border-box;
+    transition: max-height .25s ease; box-shadow: 0 8px 24px rgba(0,0,0,.45) !important;
   }
-  .side-menu::-webkit-scrollbar, .owner-aside::-webkit-scrollbar { display: none; }
-  .side-menu > *, .owner-aside > * { flex: none !important; margin: 0 !important; }
-  .side-menu > [style*="margin-top: auto"], .side-menu > div:not(:has(a)) { display: none !important; }
-  .owner-aside > div:not(:has(img)) { display: none !important; }
+  .side-menu[data-open], .owner-aside[data-open] { max-height: calc(100dvh - 16px); overflow-y: auto !important; padding-right: 12px !important; }
+  .side-menu > *:not(.phone-menu-btn), .owner-aside > *:not(.phone-menu-btn) { flex: none !important; }
+  .side-menu > :nth-child(2), .owner-aside > :nth-child(2) { min-height: 36px; padding-bottom: 10px !important; }
+  .side-menu > [style*="margin-top: auto"], .owner-aside > [style*="margin-top: auto"] { margin-top: 12px !important; }
+  .phone-menu-btn {
+    display: flex !important; position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; border-radius: 10px;
+    border: 0; background: #19191C; color: #EDEDEF; align-items: center; justify-content: center; cursor: pointer; z-index: 2;
+  }
+  .side-menu, .owner-aside { position: sticky !important; }
+  .side-menu > .phone-menu-btn, .owner-aside > .phone-menu-btn { position: absolute !important; }
 
   /* Multi-column grids: stats and card rows go to two columns, everything else to one. */
-  .page-enter [style*="grid-template-columns: repeat(3"],
-  .page-enter [style*="grid-template-columns: repeat(4"],
-  .page-enter [style*="grid-template-columns: repeat(5"],
-  .page-enter [style*="grid-template-columns: repeat(6"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-  .page-enter [style*="grid-template-columns"]:not([style*="grid-template-columns: repeat("]):not([style*="1fr 1fr"]):not(.keep-grid) { grid-template-columns: minmax(0, 1fr) !important; }
+  /* (Rows of a table that scrolls sideways keep their columns.) */
+  .page-enter [style*="grid-template-columns: repeat(3"]:not([style*="overflow-x: auto"] *),
+  .page-enter [style*="grid-template-columns: repeat(4"]:not([style*="overflow-x: auto"] *),
+  .page-enter [style*="grid-template-columns: repeat(5"]:not([style*="overflow-x: auto"] *),
+  .page-enter [style*="grid-template-columns: repeat(6"]:not([style*="overflow-x: auto"] *) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .page-enter [style*="grid-template-columns"]:not([style*="grid-template-columns: repeat("]):not([style*="1fr 1fr"]):not(.keep-grid):not([style*="overflow-x: auto"] *) { grid-template-columns: minmax(0, 1fr) !important; }
   .page-enter [style*="grid-template-columns: 1fr 1fr 1fr"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 
   /* Fixed-width panels and columns shrink to fit. */
@@ -225,3 +231,8 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 /* Site editor blocks: "Show on desktop / phone". */
 @media (max-width: 900px) { .hide-phone { display: none; } .editor-grid { grid-template-columns: 1fr !important; } }
 @media (min-width: 901px) { .hide-desktop { display: none; } }
+
+/* Small phones: big cards (servers, modes, events) one per row; stat rows stay two-up. */
+@media (max-width: 520px) {
+  .page-enter .one-col-phone.one-col-phone[style][class] { grid-template-columns: minmax(0, 1fr) !important; }
+}
