@@ -4,12 +4,14 @@ import { Link, useParams } from "react-router-dom";
 import { ago } from "../data/posts";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
+import { ACH_ICON } from "../components/owner-kit";
 
 type Profile = {
   name: string; displayName: string; handle: string; bio: string; links: Record<string, string>;
   avatar: string; banner: string | null; bannerColor: string; discord: string | null; joinedAt: number; online: boolean;
   servers: { name: string; slug: string; logo: string | null; accent: string; role: string }[];
   posts: { id: string; server: string; text: string; at: number }[]; postCount: number; you: boolean;
+  achievements?: { name: string; description: string; icon: string; server: string; slug: string; earnedAt: number; rarity: number }[];
 };
 
 const btn = {height: "44px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "500", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px"} as const;
@@ -79,6 +81,18 @@ export default function ProfilePage() {
               </Link>
             ))}
           </section>
+          {(p.achievements?.length ?? 0) > 0 && (
+            <section>
+              <div style={heading}>Achievements</div>
+              <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "8px", paddingTop: "10px", borderTop: "1px solid #19191C"}}>{p.achievements!.map((a) => (
+                <Link key={a.name + a.slug} to={`/server/${a.slug}`} title={`${a.description} · earned ${new Date(a.earnedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`}
+                  style={{display: "flex", alignItems: "center", gap: "10px", padding: "10px 12px", borderRadius: "12px", background: "#121214", color: "#EDEDEF", textDecoration: "none"}}>
+                  <img src={ACH_ICON[a.icon] ?? ACH_ICON.star} alt="" width="28" height="28" style={{imageRendering: "pixelated", flex: "none"}} />
+                  <span style={{flex: "1", minWidth: "0"}}><div style={{fontSize: "14px", fontWeight: "600", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{a.name}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{a.server}</div></span>
+                  <span style={{fontSize: "11px", color: a.rarity <= 5 ? "#F59E0B" : "#8E8E96"}}>{`${a.rarity}%`}</span>
+                </Link>))}</div>
+            </section>
+          )}
           <section>
             <div style={heading}>Recent posts</div>
             {p.posts.length === 0 && <div style={{...row, color: "#8E8E96"}}>No posts yet.</div>}

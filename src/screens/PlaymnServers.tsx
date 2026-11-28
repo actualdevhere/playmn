@@ -19,7 +19,7 @@ function ServerRow({ sv, rank }: { sv: Server; rank: number }) {
         <div style={{display: "flex", alignItems: "center", gap: "8px"}}>
           <Link to={sv.slug ? `/server/${sv.slug}` : "/server"} style={{fontSize: "18px", fontWeight: "700", color: "#EDEDEF", textDecoration: "none"}}>{sv.name}</Link>
           {sv.example && <span title="A sample server from the design" style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#19191C", color: "#8E8E96", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>Example</span>}
-          {sv.verified && <span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#4F5BEA22", color: "#4F5BEA", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>Verified</span>}
+          {sv.verified && <span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#4F5BEA22", color: "#4F5BEA", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>Verified</span>}{sv.safe && <span title="Safe server: shares safety data with Playmn" style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#4ADE8022", color: "#4ADE80", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>Safe</span>}
         </div>
         <div style={{display: "flex", flexWrap: "wrap", gap: "6px"}}>{[...sv.tags, sv.version].map((t) => <span key={t} style={tag}>{t}</span>)}</div>
       </div>

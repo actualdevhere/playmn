@@ -71,3 +71,10 @@ Servers with ranked hosting on (Playmn → Dashboard → Ranked hosting) report 
 Modes: Sword, Axe, Crystal, UHC, Pot, SMP, Mace. Reply: `{ "rated": true, "winner": { "rating": 1072, "delta": 19, "tier": "HT5" }, "loser": { … } }`,
 or `{ "rated": false, "reason": "…" }` when the integrity check holds the match for review (same two players 6+ times in 24h, or a network-banned player).
 In game this is `/playmn match <winner> <loser> <mode> [score]`, for duels plugins to run from the console at the end of a match.
+
+## Achievements and staff warnings
+
+`POST /api/plugin/award` with `{ "player": "Steve", "achievement": "Server Hero" }` (name or id) gives a custom achievement; `/playmn award <player> <name>` in game.
+Stat-goal achievements (playtime / blocks / mobs) are granted automatically from heartbeat stats.
+
+If the owner turned on "Warn staff about risky players", the heartbeat reply includes `"warn": [{ "name": "Alex", "reason": "…" }]` for online players worth a heads-up; the plugin tells staff (`playmn.staff`) once per player.

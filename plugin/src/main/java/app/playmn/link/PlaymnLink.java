@@ -41,6 +41,8 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
     private volatile boolean chatGlobal = true;
     private final Map<String, Long> lastGlobal = new ConcurrentHashMap<>();
     private BukkitTask chatTask;
+    /** Players staff were already warned about this session. */
+    private final java.util.Set<String> warned = ConcurrentHashMap.newKeySet();
     private PlaymnApi api;
     private BukkitTask heartbeat;
     private volatile Instant lastReport;
@@ -121,6 +123,18 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
                     return cur[0] == 0 && cur[1] == 0 && cur[2] == 0 && Bukkit.getPlayerExact(k) == null ? null : cur;
                 }));
                 if (res.body() != null && res.body().has("deliver")) deliver(res.body().getAsJsonArray("deliver"));
+                if (res.body() != null && res.body().has("warn")) {
+                    for (var el : res.body().getAsJsonArray("warn")) {
+                        JsonObject w = el.getAsJsonObject();
+                        String who = w.get("name").getAsString(), why = w.get("reason").getAsString();
+                        if (!warned.add(who.toLowerCase(Locale.ROOT))) continue;
+                        Bukkit.getScheduler().runTask(this, () -> {
+                            Component msg = Component.text("[Playmn] ", NamedTextColor.BLUE).append(Component.text("Heads-up: " + who + " is " + why + ".", NamedTextColor.YELLOW));
+                            for (Player staff : Bukkit.getOnlinePlayers()) if (staff.hasPermission("playmn.staff")) staff.sendMessage(msg);
+                            getLogger().info("Heads-up: " + who + " is " + why + ".");
+                        });
+                    }
+                }
                 if (res.body() != null && res.body().has("server") && !res.body().get("server").getAsString().equals(getConfig().getString("server-name"))) {
                     String n = res.body().get("server").getAsString();
                     Bukkit.getScheduler().runTask(this, () -> { getConfig().set("server-name", n); saveConfig(); });
@@ -216,6 +230,30 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
                 });
             } catch (Exception e) {
                 Bukkit.getScheduler().runTask(this, () -> say(sender, "Couldn't reach Playmn; match not recorded.", NamedTextColor.RED));
+            }
+        });
+    }
+
+    /** /playmn award <player> <achievement name or id> — custom achievements for staff and other plugins. */
+    private void award(CommandSender sender, String[] args) {
+        if (args.length < 3) { say(sender, "Usage: /playmn award <player> <achievement name>", NamedTextColor.YELLOW); return; }
+        if (apiKey().isBlank()) { say(sender, "Not linked to Playmn yet.", NamedTextColor.RED); return; }
+        JsonObject body = new JsonObject();
+        body.addProperty("player", args[1]);
+        body.addProperty("achievement", String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length)));
+        Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+            try {
+                PlaymnApi.Result res = api.post("/plugin/award", body, apiKey());
+                Bukkit.getScheduler().runTask(this, () -> {
+                    if (!res.ok()) { say(sender, res.error(), NamedTextColor.RED); return; }
+                    String name = res.body().get("achievement").getAsString();
+                    if (!res.body().get("new").getAsBoolean()) { say(sender, args[1] + " already has " + name + ".", NamedTextColor.GRAY); return; }
+                    say(sender, "Gave " + name + " to " + args[1] + ".", NamedTextColor.GREEN);
+                    Player p = Bukkit.getPlayerExact(args[1]);
+                    if (p != null) p.sendMessage(Component.text("[Playmn] ", NamedTextColor.BLUE).append(Component.text("Achievement unlocked: " + name + "! It's on your Playmn profile.", NamedTextColor.GOLD)));
+                });
+            } catch (Exception e) {
+                Bukkit.getScheduler().runTask(this, () -> say(sender, "Couldn't reach Playmn.", NamedTextColor.RED));
             }
         });
     }
@@ -363,12 +401,13 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
             }
             case "status" -> status(sender);
             case "match" -> match(sender, args);
+            case "award" -> award(sender, args);
             case "unlink" -> {
                 getConfig().set("api-key", "");
                 saveConfig();
                 say(sender, "Unlinked. This server no longer reports to Playmn.", NamedTextColor.YELLOW);
             }
-            default -> say(sender, "Usage: /playmn <link|status|unlink|match>", NamedTextColor.YELLOW);
+            default -> say(sender, "Usage: /playmn <link|status|unlink|match|award>", NamedTextColor.YELLOW);
         }
         return true;
     }
@@ -423,6 +462,6 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        return args.length == 1 ? List.of("link", "status", "unlink", "match").stream().filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList() : List.of();
+        return args.length == 1 ? List.of("link", "status", "unlink", "match", "award").stream().filter(s -> s.startsWith(args[0].toLowerCase(Locale.ROOT))).toList() : List.of();
     }
 }

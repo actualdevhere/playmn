@@ -321,7 +321,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   // ---------- Public server list (servers whose plugin has connected) ----------
   if (path === "/servers" && method === "GET") {
     const { results } = await env.DB.prepare(
-      `SELECT ${SERVER_COLS} FROM servers WHERE connected_at IS NOT NULL AND hidden = 0 AND suspended_at IS NULL ORDER BY (last_seen_at > ?) DESC, players_online DESC, created_at LIMIT 100`,
+      `SELECT ${SERVER_COLS} FROM servers WHERE connected_at IS NOT NULL AND hidden = 0 AND suspended_at IS NULL AND COALESCE(json_extract(network, '$.listed'), 1) != 0 ORDER BY (last_seen_at > ?) DESC, players_online DESC, created_at LIMIT 100`,
     ).bind(now() - 120_000).all<ServerRow>();
     return json({ servers: results.map(publicServer) });
   }
@@ -342,7 +342,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
         (SELECT COUNT(*) FROM event_registrations r WHERE r.event_id = e.id) AS registered,
         EXISTS(SELECT 1 FROM event_registrations r WHERE r.event_id = e.id AND r.user_id = ?) AS mine
       FROM events e JOIN servers s ON s.id = e.server_id
-      WHERE e.published = 1 AND e.on_network = 1 AND e.ended_at IS NULL AND s.connected_at IS NOT NULL AND s.hidden = 0 AND s.suspended_at IS NULL AND e.starts_at > ?
+      WHERE e.published = 1 AND e.on_network = 1 AND e.ended_at IS NULL AND s.connected_at IS NOT NULL AND s.hidden = 0 AND s.suspended_at IS NULL AND COALESCE(json_extract(s.network, '$.events'), 1) != 0 AND e.starts_at > ?
       ORDER BY e.starts_at LIMIT 30`).bind(user?.id ?? "", now() - 6 * 3600e3).all<EventRow & { server: string; slug: string; logo: string | null; registered: number; mine: number }>();
     return json({ events: results.map((r) => ({ ...eventOut(r), server: r.server, slug: r.slug, logo: r.logo, registered: r.registered, mine: !!r.mine })) });
   }
@@ -427,6 +427,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path.startsWith("/owner/discord")) return ownerDiscord(req, env, user, path, method, url);
     if (path === "/owner/chat") return ownerChat(req, env, user, method, url);
     if (path === "/owner/ranked") return ownerRanked(req, env, user, method, url);
+    if (path === "/owner/network" || path === "/owner/safety") return ownerNetwork(req, env, user, path, method, url);
+    if (path.startsWith("/owner/achievements")) return ownerAchievements(req, env, user, path, method, url);
     const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
     if (hist && method === "GET") {
       const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(hist[1], user.id).first();
@@ -530,10 +532,11 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       .bind(players, now(), b?.version?.slice(0, 40) ?? null, row.id).run();
     // Anyone online right now who is network-banned gets kicked by the plugin.
     await saveStats(env, row.id, b?.stats);
+    await checkStatAchievements(env, row.id, Object.keys((b?.stats as object) ?? {}));
     await env.DB.prepare("INSERT INTO server_history (server_id, hour, peak) VALUES (?, ?, ?) ON CONFLICT (server_id, hour) DO UPDATE SET peak = MAX(peak, excluded.peak)")
       .bind(row.id, Math.floor(now() / 3600e3) * 3600e3, players).run();
     const names = (Array.isArray(b?.players) ? b!.players : []).filter((n) => typeof n === "string" && /^\w{1,16}$/.test(n)).slice(0, 500);
-    return json({ ok: true, server: row.name, kick: names.length ? await bannedAmong(env, names) : [], deliver: names.length ? await deliveriesFor(env, row.id, names) : [] });
+    return json({ ok: true, server: row.name, warn: names.length ? await riskyAmong(env, row.id, names) : [], kick: names.length ? await bannedAmong(env, names) : [], deliver: names.length ? await deliveriesFor(env, row.id, names) : [] });
   }
   // Chat bridge: the plugin sends what was said and gets back global + web messages since its cursor.
   if (path === "/plugin/chat" && method === "POST") {
@@ -549,6 +552,19 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (!row) return fail(401, "Unknown server key.");
     if (!row.ranked) return fail(403, "Ranked hosting is off for this server. Turn it on in Playmn → Dashboard → Ranked hosting.");
     return reportMatch(env, row.id, (await body(req)) ?? {});
+  }
+  // /playmn award <player> <achievement> — custom achievements given by staff or another plugin.
+  if (path === "/plugin/award" && method === "POST") {
+    const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const row = auth ? await env.DB.prepare("SELECT id FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string }>() : null;
+    if (!row) return fail(401, "Unknown server key.");
+    const b = await body<{ player?: string; achievement?: string }>(req);
+    const player = String(b?.player ?? "");
+    if (!/^\w{3,16}$/.test(player)) return fail(400, "Bad player name.");
+    const ach = await env.DB.prepare("SELECT id, name FROM achievements WHERE server_id = ? AND active = 1 AND (id = ?2 OR lower(name) = lower(?2)) LIMIT 1").bind(row.id, String(b?.achievement ?? "")).first<{ id: string; name: string }>();
+    if (!ach) return fail(404, "No such achievement on this server. Create it in Playmn → Dashboard → Stats → Achievements.");
+    const r = await env.DB.prepare("INSERT OR IGNORE INTO player_achievements (achievement_id, name_key, name, earned_at) VALUES (?, ?, ?, ?)").bind(ach.id, player.toLowerCase(), player, now()).run();
+    return json({ ok: true, new: !!r.meta.changes, achievement: ach.name });
   }
   // The plugin reports which store deliveries it ran.
   if (path === "/plugin/delivered" && method === "POST") {
@@ -588,6 +604,15 @@ type SavedProfile = {
 const SKIN = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
 const BANNER = "/blob/7a8e310191519f54957ac5f25b177bbd.jpg";
 
+async function profileAchievements(env: Env, name: string) {
+  const { results } = await env.DB.prepare(`SELECT a.name, a.description, a.icon, s.name AS server, s.slug, pa.earned_at,
+      (SELECT COUNT(*) FROM player_achievements x WHERE x.achievement_id = a.id) AS earners,
+      (SELECT COUNT(*) FROM player_stats ps WHERE ps.server_id = a.server_id) AS players
+    FROM player_achievements pa JOIN achievements a ON a.id = pa.achievement_id JOIN servers s ON s.id = a.server_id
+    WHERE pa.name_key = ? AND s.suspended_at IS NULL ORDER BY pa.earned_at DESC LIMIT 24`).bind(name.toLowerCase()).all<{ name: string; description: string; icon: string; server: string; slug: string; earned_at: number; earners: number; players: number }>();
+  return results.map((a) => ({ name: a.name, description: a.description, icon: a.icon, server: a.server, slug: a.slug, earnedAt: a.earned_at, rarity: rarity(a.earners, a.players) }));
+}
+
 async function publicProfile(env: Env, name: string, viewer: User | null) {
   const u = await env.DB.prepare(`SELECT id, name, created_at, discord_id, discord_name, discord_avatar, discord_banner,
       (SELECT MAX(created_at) FROM sessions s WHERE s.user_id = users.id) AS seen FROM users WHERE name = ?`).bind(name)
@@ -623,6 +648,7 @@ async function publicProfile(env: Env, name: string, viewer: User | null) {
     ],
     posts: posts.results,
     postCount: postCount?.n ?? 0,
+    achievements: await profileAchievements(env, u.name),
     you: viewer?.id === u.id,
   } });
 }
@@ -906,9 +932,9 @@ async function discordFinish(req: Request, env: Env, url: URL, code: string, nex
 type ServerRow = {
   id: string; name: string; slug: string; accent: string; logo: string | null; game_address: string | null;
   platform: string | null; version: string | null; connected_at: number | null; last_seen_at: number | null; players_online: number;
-  tags: string; description: string; created_at: number; boards: string;
+  tags: string; description: string; created_at: number; boards: string; safety: string;
   hidden: number; suspended_at: number | null; verified_at: number | null };
-const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online, tags, description, created_at, hidden, suspended_at, verified_at, boards";
+const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online, tags, description, created_at, hidden, suspended_at, verified_at, boards, safety";
 const GENRES = ["Survival", "PvP", "SMP", "Skyblock", "Bedwars", "Faction", "Economy", "Minigames", "Creative", "Practice"];
 const RESERVED = new Set(["www", "api", "app", "admin", "mc", "play", "playmn", "support", "help", "status", "mail", "orders"]);
 const ACCENTS = ["#4F5BEA", "#10B981", "#EF4444", "#8B5CF6", "#F59E0B", "#EDEDEF"];
@@ -920,7 +946,7 @@ function publicServer(r: ServerRow) {
     id: r.id, name: r.name, slug: r.slug, accent: r.accent, logo: r.logo, gameAddress: r.game_address,
     platform: r.platform, version: r.version, connected: !!r.connected_at, online, playersOnline: online ? r.players_online : 0,
     tags: JSON.parse(r.tags || "[]") as string[], description: r.description, createdAt: r.created_at,
-    verified: !!r.verified_at, hidden: !!r.hidden, suspended: !!r.suspended_at, boards: parseBoards(r.boards),
+    verified: !!r.verified_at, hidden: !!r.hidden, suspended: !!r.suspended_at, boards: parseBoards(r.boards), safe: safeBadge(r.safety),
   };
 }
 /** Up to 3 genres from the known list. */
@@ -2012,4 +2038,135 @@ async function rateDirect(env: Env, m: { id: string; server_id: string; mode: st
     env.DB.prepare("INSERT INTO ranked_matches (id, server_id, mode, winner, loser, score, winner_delta, loser_delta, winner_after, loser_after, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .bind(m.id, m.server_id, m.mode, m.winner, m.loser, m.score, gain, -loss, w.rating + gain, Math.max(0, l.rating - loss), t)]);
   return json({ ok: true });
+}
+
+// ---------- Owner network settings & safety ----------
+type NetworkSettings = { region: string; listed: boolean; events: boolean; forum: boolean };
+type SafetySettings = { words: boolean; bans: boolean; anticheat: boolean; alts: boolean; filter: boolean; warn: boolean };
+const NET_DEFAULTS: NetworkSettings = { region: "Ulaanbaatar", listed: true, events: true, forum: true };
+const SAFETY_DEFAULTS: SafetySettings = { words: true, bans: true, anticheat: false, alts: false, filter: true, warn: true };
+const REGIONS = ["Ulaanbaatar", "Erdenet", "Darkhan", "Seoul", "Tokyo", "Singapore", "Frankfurt"];
+const parse = <T,>(raw: string | null | undefined, d: T): T => { try { return { ...d, ...JSON.parse(raw || "{}") }; } catch { return d; } };
+/** "Safe server": at least 3 of the 4 sharing options on. */
+const safeBadge = (raw: string | null | undefined) => { const s = parse(raw, SAFETY_DEFAULTS); return [s.words, s.bans, s.anticheat, s.alts].filter(Boolean).length >= 3; };
+
+async function ownerNetwork(req: Request, env: Env, user: User, path: string, method: string, url: URL) {
+  const srv = await env.DB.prepare("SELECT id, name, ranked, network, safety, chat FROM servers WHERE id = ? AND owner_id = ?").bind(url.searchParams.get("server") ?? "", user.id).first<{ id: string; name: string; ranked: number; network: string; safety: string; chat: string }>();
+  if (!srv) return fail(404, "Server not found.");
+  if (path === "/owner/network") {
+    if (method === "PUT") {
+      const b = (await body<Partial<NetworkSettings> & { ranked?: boolean }>(req)) ?? {};
+      const cur = parse(srv.network, NET_DEFAULTS);
+      const next: NetworkSettings = { region: REGIONS.includes(String(b.region)) ? String(b.region) : cur.region, listed: b.listed ?? cur.listed, events: b.events ?? cur.events, forum: b.forum ?? cur.forum };
+      await env.DB.prepare("UPDATE servers SET network = ?, ranked = COALESCE(?, ranked) WHERE id = ?").bind(JSON.stringify(next), b.ranked === undefined ? null : b.ranked ? 1 : 0, srv.id).run();
+    }
+    const fresh = await env.DB.prepare("SELECT ranked, network FROM servers WHERE id = ?").bind(srv.id).first<{ ranked: number; network: string }>();
+    const n = async (sql: string, ...b: unknown[]) => (await env.DB.prepare(sql).bind(...b).first<{ n: number }>())?.n ?? 0;
+    return json({ settings: { ...parse(fresh!.network, NET_DEFAULTS), ranked: !!fresh!.ranked }, regions: REGIONS,
+      stats: { matchesToday: await n("SELECT COUNT(*) AS n FROM ranked_matches WHERE server_id = ? AND created_at > ?", srv.id, now() - 864e5),
+        players: await n("SELECT COUNT(DISTINCT lower(winner)) + COUNT(DISTINCT lower(loser)) AS n FROM ranked_matches WHERE server_id = ? AND created_at > ?", srv.id, now() - 7 * 864e5),
+        events: await n("SELECT COUNT(*) AS n FROM events WHERE server_id = ? AND published = 1 AND ended_at IS NULL", srv.id) } });
+  }
+  // /owner/safety
+  if (method === "PUT") {
+    const b = (await body<Partial<SafetySettings>>(req)) ?? {};
+    const cur = parse(srv.safety, SAFETY_DEFAULTS);
+    const next = Object.fromEntries(Object.keys(SAFETY_DEFAULTS).map((k) => [k, typeof b[k as keyof SafetySettings] === "boolean" ? b[k as keyof SafetySettings] : cur[k as keyof SafetySettings]])) as SafetySettings;
+    await env.DB.prepare("UPDATE servers SET safety = ? WHERE id = ?").bind(JSON.stringify(next), srv.id).run();
+    srv.safety = JSON.stringify(next);
+  }
+  const words = parse(srv.chat, { words: [] as string[] }).words.length;
+  const banned = await env.DB.prepare(`SELECT COUNT(DISTINCT u.id) AS n FROM users u JOIN player_stats ps ON lower(ps.name) = lower(u.name) AND ps.server_id = ?
+    WHERE u.banned_at IS NOT NULL`).bind(srv.id).first<{ n: number }>();
+  const flagged = await env.DB.prepare("SELECT COUNT(*) AS n FROM ranked_matches WHERE server_id = ? AND status != 'rated'").bind(srv.id).first<{ n: number }>();
+  return json({ settings: parse(srv.safety, SAFETY_DEFAULTS), safe: safeBadge(srv.safety), stats: { words, bannedPlayers: banned?.n ?? 0, flagged: flagged?.n ?? 0 } });
+}
+
+// ---------- Achievements ----------
+type AchRow = { id: string; server_id: string; name: string; description: string; icon: string; kind: string; stat: string | null; goal: number | null; hidden: number; active: number; created_at: number };
+const ACH_STATS: Record<string, { label: string; column: string; scale: number }> = {
+  playtime: { label: "Hours played", column: "playtime", scale: 3600 }, blocks: { label: "Blocks mined", column: "blocks", scale: 1 }, mobs: { label: "Mobs killed", column: "mobs", scale: 1 },
+};
+const ACH_ICONS = ["diamond", "sword", "pickaxe", "clock", "star", "dragon", "crown", "heart"];
+const rarity = (earners: number, players: number) => (players > 0 ? Math.round((earners / players) * 1000) / 10 : 0);
+/** Grants stat-goal achievements to these players if their totals now reach the goal. */
+async function checkStatAchievements(env: Env, serverId: string, names: string[]) {
+  const valid = names.filter((n) => /^\w{1,16}$/.test(n)).slice(0, 90);
+  if (!valid.length) return;
+  const { results: achs } = await env.DB.prepare("SELECT id, stat, goal FROM achievements WHERE server_id = ? AND kind = 'stat' AND active = 1").bind(serverId).all<{ id: string; stat: string; goal: number }>();
+  if (!achs.length) return;
+  const stmts: D1PreparedStatement[] = [];
+  for (const a of achs) {
+    const st = ACH_STATS[a.stat];
+    if (!st) continue;
+    stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO player_achievements (achievement_id, name_key, name, earned_at)
+      SELECT ?, lower(name), name, ? FROM player_stats WHERE server_id = ? AND ${st.column} >= ? AND lower(name) IN (${valid.map(() => "?").join(", ")})`)
+      .bind(a.id, now(), serverId, a.goal * st.scale, ...valid.map((n) => n.toLowerCase())));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+}
+
+async function ownerAchievements(req: Request, env: Env, user: User, path: string, method: string, url: URL) {
+  const sid = url.searchParams.get("server") ?? "";
+  const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(sid, user.id).first();
+  if (!srv) return fail(404, "Server not found.");
+  if (path === "/owner/achievements" && method === "GET") {
+    const players = (await env.DB.prepare("SELECT COUNT(*) AS n FROM player_stats WHERE server_id = ?").bind(sid).first<{ n: number }>())?.n ?? 0;
+    const { results } = await env.DB.prepare("SELECT a.*, (SELECT COUNT(*) FROM player_achievements p WHERE p.achievement_id = a.id) AS earners FROM achievements a WHERE a.server_id = ? ORDER BY a.created_at").bind(sid).all<AchRow & { earners: number }>();
+    return json({ players, stats: Object.entries(ACH_STATS).map(([id, v]) => ({ id, label: v.label })), icons: ACH_ICONS,
+      achievements: results.map((a) => ({ id: a.id, name: a.name, description: a.description, icon: a.icon, kind: a.kind, stat: a.stat, goal: a.goal, hidden: !!a.hidden, active: !!a.active, earners: a.earners, rarity: rarity(a.earners, players) })) });
+  }
+  const clean = (b: { name?: string; description?: string; icon?: string; kind?: string; stat?: string; goal?: number; hidden?: boolean; active?: boolean }) => {
+    const name = String(b.name ?? "").trim().slice(0, 40);
+    if (name.length < 2) return "Give it a name.";
+    const kind = b.kind === "custom" ? "custom" : "stat";
+    if (kind === "stat" && (!ACH_STATS[String(b.stat)] || !(Number(b.goal) >= 1 && Number(b.goal) <= 1e9))) return "Pick a stat and a goal.";
+    return { name, description: String(b.description ?? "").trim().slice(0, 120), icon: ACH_ICONS.includes(String(b.icon)) ? String(b.icon) : "star", kind,
+      stat: kind === "stat" ? String(b.stat) : null, goal: kind === "stat" ? Math.round(Number(b.goal)) : null, hidden: b.hidden ? 1 : 0, active: b.active === false ? 0 : 1 };
+  };
+  if (path === "/owner/achievements" && method === "POST") {
+    const f = clean((await body(req)) ?? {});
+    if (typeof f === "string") return fail(400, f);
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM achievements WHERE server_id = ?").bind(sid).first<{ n: number }>();
+    if ((count?.n ?? 0) >= 100) return fail(400, "Up to 100 achievements per server.");
+    const aid = id();
+    await env.DB.prepare("INSERT INTO achievements (id, server_id, name, description, icon, kind, stat, goal, hidden, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(aid, sid, f.name, f.description, f.icon, f.kind, f.stat, f.goal, f.hidden, f.active, now()).run();
+    // Players who already reach the goal get it right away.
+    if (f.kind === "stat") {
+      const st = ACH_STATS[f.stat!];
+      await env.DB.prepare(`INSERT OR IGNORE INTO player_achievements (achievement_id, name_key, name, earned_at) SELECT ?, lower(name), name, ? FROM player_stats WHERE server_id = ? AND ${st.column} >= ?`)
+        .bind(aid, now(), sid, f.goal! * st.scale).run();
+    }
+    return json({ id: aid }, 201);
+  }
+  const one = path.match(/^\/owner\/achievements\/([\w-]+)$/);
+  if (one) {
+    const a = await env.DB.prepare("SELECT id FROM achievements WHERE id = ? AND server_id = ?").bind(one[1], sid).first();
+    if (!a) return fail(404, "Not found.");
+    if (method === "DELETE") { await env.DB.prepare("DELETE FROM achievements WHERE id = ?").bind(one[1]).run(); return json({ ok: true }); }
+    if (method === "PATCH") {
+      const f = clean((await body(req)) ?? {});
+      if (typeof f === "string") return fail(400, f);
+      await env.DB.prepare("UPDATE achievements SET name = ?, description = ?, icon = ?, kind = ?, stat = ?, goal = ?, hidden = ?, active = ? WHERE id = ?")
+        .bind(f.name, f.description, f.icon, f.kind, f.stat, f.goal, f.hidden, f.active, one[1]).run();
+      return json({ ok: true });
+    }
+  }
+  return fail(404, "Not found.");
+}
+
+/** Players worth a heads-up to staff (if the owner turned "Warn staff" on): muted on Playmn, or held by ranked integrity in the last 30 days. */
+async function riskyAmong(env: Env, serverId: string, names: string[]) {
+  const s = await env.DB.prepare("SELECT safety FROM servers WHERE id = ?").bind(serverId).first<{ safety: string }>();
+  if (!parse(s?.safety, SAFETY_DEFAULTS).warn) return [];
+  const lower = names.map((n) => n.toLowerCase()).slice(0, 90), q = lower.map(() => "?").join(", ");
+  const [{ results: muted }, { results: flagged }] = await Promise.all([
+    env.DB.prepare(`SELECT name FROM users WHERE lower(name) IN (${q}) AND muted_until > ?`).bind(...lower, now()).all<{ name: string }>(),
+    env.DB.prepare(`SELECT DISTINCT winner AS name FROM ranked_matches WHERE status != 'rated' AND created_at > ? AND lower(winner) IN (${q})`).bind(now() - 30 * 864e5, ...lower).all<{ name: string }>(),
+  ]);
+  const out = new Map<string, string>();
+  muted.forEach((m) => out.set(m.name.toLowerCase(), "muted on Playmn for chat abuse"));
+  flagged.forEach((m) => out.set(m.name.toLowerCase(), out.has(m.name.toLowerCase()) ? `${out.get(m.name.toLowerCase())}, ranked matches held for review` : "ranked matches held for review (possible boosting)"));
+  return [...out].map(([k, reason]) => ({ name: names.find((n) => n.toLowerCase() === k) ?? k, reason }));
 }
