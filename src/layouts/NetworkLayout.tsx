@@ -5,6 +5,7 @@ import { avatar } from "../lib/avatar";
 import { useNotifications } from "../lib/notifications";
 import { loginPath, logOut, useSession } from "../lib/session";
 import { useStored } from "../lib/store";
+import { SuggestList, useSearch } from "../components/user-suggest";
 
 // The Playmn network app frame: the design's page frame and header, shared by every network page.
 
@@ -97,11 +98,25 @@ function Account() {
 function Search() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const hits = useSearch(open ? q : "", true);
+  useEffect(() => setActive(-1), [hits.length]);
+  const go = (h: (typeof hits)[number]) => { setOpen(false); setQ(""); navigate(h.kind === "user" ? `/u/${h.user.name}` : `/server/${h.server.slug}`); };
   return (
-    <form role="search" onSubmit={(e) => { e.preventDefault(); navigate(`/${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`); }}
-      style={{width: "220px", height: "38px", padding: "0 12px", boxSizing: "border-box", borderRadius: "10px", background: "#121214", display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#8E8E96"}}>
+    <form role="search" onSubmit={(e) => { e.preventDefault(); if (active >= 0 && hits[active]) return go(hits[active]); setOpen(false); navigate(`/${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ""}`); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false); }}
+      style={{position: "relative", width: "220px", height: "38px", padding: "0 12px", boxSizing: "border-box", borderRadius: "10px", background: "#121214", display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#8E8E96"}}>
       <svg width="15" height="15" viewBox="0 0 24 24" fill="#8E8E96" style={{color: "#8E8E96", flex: "none"}} aria-hidden="true"><path fillRule="evenodd" d="M10.5 3a7.5 7.5 0 1 1 0 15 7.5 7.5 0 0 1 0-15Zm0 3a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z" /><rect x="15" y="14" width="3" height="8" rx="1.5" transform="rotate(-45 16.5 18)" /></svg>
-      <input className="design-input" aria-label="Search players and servers" placeholder="Players, servers" value={q} onChange={(e) => setQ(e.target.value)} style={{flex: "1", minWidth: "0", border: "0", outline: "0", background: "transparent", color: "#EDEDEF", fontSize: "13px", fontFamily: "inherit"}} />
+      <input className="design-input" aria-label="Search players and servers" role="combobox" aria-expanded={open && hits.length > 0} aria-autocomplete="list" autoComplete="off" placeholder="Players, servers" value={q}
+        onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(hits.length - 1, a + 1)); }
+          if (e.key === "ArrowUp") { e.preventDefault(); setActive((a) => Math.max(-1, a - 1)); }
+          if (e.key === "Escape") setOpen(false);
+        }}
+        style={{flex: "1", minWidth: "0", border: "0", outline: "0", background: "transparent", color: "#EDEDEF", fontSize: "13px", fontFamily: "inherit"}} />
+      {open && hits.length > 0 && <SuggestList hits={hits} active={active} onPick={go} onHover={setActive} style={{width: "300px", left: "auto", right: "0"}} />}
     </form>
   );
 }

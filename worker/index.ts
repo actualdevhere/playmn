@@ -375,6 +375,23 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ announcement: a?.on && a.text ? { text: a.text, at: a.at } : null });
   }
   if (path === "/plans" && method === "GET") return json({ plans: await getPlans(env) });
+  // Type-ahead: players (by Playmn or Discord name) and listed servers.
+  if (path === "/search" && method === "GET") {
+    const q = (url.searchParams.get("q") ?? "").trim().replace(/^@/, "").toLowerCase().slice(0, 32);
+    if (q.length < 1) return json({ users: [], servers: [] });
+    const like = q.replace(/[%_]/g, "") + "%";
+    const [{ results: users }, { results: servers }] = await Promise.all([
+      env.DB.prepare(`SELECT name, discord_name, discord_id, discord_avatar FROM users
+        WHERE (lower(name) LIKE ? OR lower(COALESCE(discord_name, '')) LIKE ?) AND (banned_at IS NULL OR banned_until <= ?)
+        ORDER BY lower(name) = ? DESC, length(name) LIMIT 8`).bind(like, like, now(), q).all<{ name: string; discord_name: string | null; discord_id: string | null; discord_avatar: string | null }>(),
+      env.DB.prepare(`SELECT name, slug, logo, accent, last_seen_at, players_online FROM servers WHERE connected_at IS NOT NULL AND hidden = 0 AND suspended_at IS NULL
+        AND (lower(name) LIKE ? OR lower(name) LIKE ?) ORDER BY players_online DESC LIMIT 5`).bind(like, "% " + like).all<{ name: string; slug: string; logo: string | null; accent: string; last_seen_at: number | null; players_online: number }>(),
+    ]);
+    return json({
+      users: users.map((u) => ({ name: u.name, discord: u.discord_name, avatar: avatarOf(u) })),
+      servers: servers.map((s) => { const online = !!s.last_seen_at && now() - s.last_seen_at < 120_000; return { name: s.name, slug: s.slug, logo: s.logo, accent: s.accent, online, players: online ? s.players_online : 0 }; }),
+    });
+  }
   if (path === "/wire/webhook" && method === "POST") return wireWebhook(req, env);
   if (path.startsWith("/store/")) return store(req, env, user, path, method);
   if (path.startsWith("/billing")) return billing(req, env, user, path, method, url);

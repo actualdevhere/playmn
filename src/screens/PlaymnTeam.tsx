@@ -1,5 +1,6 @@
 // Owner dashboard: team. Built from the design's Team page (exact styles), with real members.
 import { Select } from "../components/select";
+import { UserSuggest } from "../components/user-suggest";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { listServers, type OwnedServer } from "../data/owner";
@@ -55,7 +56,7 @@ export default function PlaymnTeam() {
       <form onSubmit={(e) => { e.preventDefault(); invite(); }} style={{padding: "20px 0 0", borderTop: "1px solid #19191C"}}>
         <div style={{fontSize: "16px", fontWeight: "600", marginBottom: "14px"}}>{"Add someone"}</div>
         <div style={{display: "flex", gap: "10px", flexWrap: "wrap"}}>
-          <input className="design-input" aria-label="Playmn name or Discord username" placeholder="Playmn name or Discord username" value={who} onChange={(e) => setWho(e.target.value)} style={{...field, flex: "1", minWidth: "200px"}} />
+          <UserSuggest aria-label="Playmn name or Discord username" placeholder="Playmn name or Discord username" value={who} onChange={setWho} style={{...field, flex: "1", minWidth: "200px"}} />
           <Select aria-label="Role" value={role} onChange={setRole} options={ROLES} style={{...field, display: "flex", alignItems: "center", width: "160px"}} />
           <Select aria-label="Servers" value={scope} onChange={setScope} options={[{ value: "", label: "All servers" }, ...servers.map((s) => ({ value: s.id, label: s.name }))]} style={{...field, display: "flex", alignItems: "center", width: "180px"}} />
           <button type="submit" disabled={!who.trim()} style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer", opacity: who.trim() ? 1 : 0.5}}>{"Add"}</button>
