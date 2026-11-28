@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "app.playmn"
-version = "0.3.0"
+version = "0.4.0"
 
 repositories {
     mavenCentral()
@@ -35,6 +35,6 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
     // Integration tests need a running API: `npx wrangler dev` (see plugin/README.md).
-    systemProperty("playmn.api", System.getProperty("playmn.api") ?: "")
-    systemProperty("playmn.code", System.getProperty("playmn.code") ?: "")
+    // Pass every -Dplaymn.* setting (api, code, banned, buyer) through to the test JVM.
+    for (name in listOf("playmn.api", "playmn.code", "playmn.banned", "playmn.buyer")) systemProperty(name, System.getProperty(name) ?: "")
 }

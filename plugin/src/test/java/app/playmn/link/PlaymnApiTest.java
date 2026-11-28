@@ -54,6 +54,27 @@ class PlaymnApiTest {
         assertTrue(api.post("/plugin/heartbeat", beat, key).ok());
         beat.remove("stats");
 
+        // Store deliveries: with -Dplaymn.order=<paid order's buyer name>, the heartbeat hands it over and /plugin/delivered acks it.
+        String buyer = System.getProperty("playmn.buyer", "");
+        if (!buyer.isBlank()) {
+            com.google.gson.JsonArray online = new com.google.gson.JsonArray();
+            online.add(buyer);
+            beat.add("players", online);
+            PlaymnApi.Result r = api.post("/plugin/heartbeat", beat, key);
+            var deliver = r.body().getAsJsonArray("deliver");
+            assertEquals(1, deliver.size(), r.body().toString());
+            JsonObject order = deliver.get(0).getAsJsonObject();
+            assertEquals(buyer, order.get("player").getAsString());
+            assertTrue(order.getAsJsonArray("commands").get(0).getAsString().contains("{player}"));
+            JsonObject ack = new JsonObject();
+            com.google.gson.JsonArray ids = new com.google.gson.JsonArray();
+            ids.add(order.get("id").getAsString());
+            ack.add("ids", ids);
+            assertTrue(api.post("/plugin/delivered", ack, key).ok());
+            assertEquals(0, api.post("/plugin/heartbeat", beat, key).body().getAsJsonArray("deliver").size());
+            beat.remove("players");
+        }
+
         // Network bans: the join check and the heartbeat's kick list (needs -Dplaymn.banned=<a banned Playmn name>).
         if (!banned.isBlank()) {
             JsonObject who = new JsonObject();

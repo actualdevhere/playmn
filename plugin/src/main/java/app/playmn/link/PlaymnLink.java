@@ -31,6 +31,8 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
     /** Stats gathered since the last successful heartbeat: name -> {playtime seconds, blocks, mobs}. */
     private final Map<String, long[]> pending = new ConcurrentHashMap<>();
     private volatile long lastTick = System.currentTimeMillis();
+    /** Store orders already run here but not yet acknowledged by Playmn, so a slow ack never runs them twice. */
+    private final java.util.Set<String> delivered = ConcurrentHashMap.newKeySet();
     private PlaymnApi api;
     private BukkitTask heartbeat;
     private volatile Instant lastReport;
@@ -105,6 +107,7 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
                     for (int i = 0; i < 3; i++) cur[i] -= v[i];
                     return cur[0] == 0 && cur[1] == 0 && cur[2] == 0 && Bukkit.getPlayerExact(k) == null ? null : cur;
                 }));
+                if (res.body() != null && res.body().has("deliver")) deliver(res.body().getAsJsonArray("deliver"));
                 if (enforceBans() && res.body() != null && res.body().has("kick")) {
                     for (var el : res.body().getAsJsonArray("kick")) {
                         JsonObject k = el.getAsJsonObject();
@@ -125,6 +128,46 @@ public final class PlaymnLink extends JavaPlugin implements TabExecutor, Listene
             if (!msg.equals(lastError)) getLogger().log(Level.WARNING, msg);
             lastError = msg;
         }
+    }
+
+    /** Runs store purchases for players who are online (main thread), then tells Playmn which ones ran. */
+    private void deliver(com.google.gson.JsonArray orders) {
+        if (orders.isEmpty()) {
+            delivered.clear();
+            return;
+        }
+        Bukkit.getScheduler().runTask(this, () -> {
+            com.google.gson.JsonArray done = new com.google.gson.JsonArray();
+            for (var el : orders) {
+                JsonObject o = el.getAsJsonObject();
+                String id = o.get("id").getAsString(), player = o.get("player").getAsString();
+                if (delivered.contains(id)) { done.add(id); continue; }
+                Player p = Bukkit.getPlayerExact(player);
+                if (p == null || !player.matches("\\w{1,16}")) continue;
+                for (var c : o.getAsJsonArray("commands")) {
+                    String cmd = c.getAsString().replace("{player}", p.getName()).replace("{uuid}", p.getUniqueId().toString());
+                    try {
+                        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
+                    } catch (Exception e) {
+                        getLogger().warning("Store command failed (" + cmd + "): " + e.getMessage());
+                    }
+                }
+                delivered.add(id);
+                done.add(id);
+                getLogger().info("Delivered store order " + id + " to " + p.getName() + ".");
+                p.sendMessage(Component.text("[Playmn] ", NamedTextColor.BLUE).append(Component.text("Your purchase was delivered. Thanks for supporting the server!", NamedTextColor.GREEN)));
+            }
+            if (done.isEmpty()) return;
+            JsonObject body = new JsonObject();
+            body.add("ids", done);
+            Bukkit.getScheduler().runTaskAsynchronously(this, () -> {
+                try {
+                    if (api.post("/plugin/delivered", body, apiKey()).ok()) done.forEach(x -> delivered.remove(x.getAsString()));
+                } catch (Exception ignored) {
+                    // stays in `delivered`; acked again on the next heartbeat without running twice
+                }
+            });
+        });
     }
 
     private void bump(String name, int index, long by) {

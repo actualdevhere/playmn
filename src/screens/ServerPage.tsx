@@ -54,6 +54,7 @@ export default function ServerPage() {
           </div>
           <div style={{display: "flex", gap: "8px", flexWrap: "wrap"}}>
             <CopyIp ip={ip} style={{height: "48px", padding: "0 12px", borderRadius: "10px", background: "#0A0A0B", fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: "13px", display: "flex", alignItems: "center", gap: "8px"}} />
+            <Link to={`/server/${server.slug}/store`} style={{height: "48px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "8px", textDecoration: "none"}}><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 4h16l1 5a3 3 0 0 1-5 2.2A3 3 0 0 1 12 12a3 3 0 0 1-4-.8A3 3 0 0 1 3 9l1-5Zm1 9.6a5 5 0 0 0 3-.3 5 5 0 0 0 4 .7 5 5 0 0 0 4-.7 5 5 0 0 0 3 .3V20a1 1 0 0 1-1 1h-4v-5h-4v5H6a1 1 0 0 1-1-1v-6.4Z" /></svg>Store</Link>
             <JoinButton ip={ip} />
           </div>
         </div>

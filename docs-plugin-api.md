@@ -37,3 +37,13 @@ The reply lists anyone in `players` who is banned on the Playmn network, so the 
 ```
 Reply: `{ "banned": false }` or `{ "banned": true, "reason": "…", "until": 1798000000000 | null, "message": "…" }`.
 Playmn names are Minecraft names (case-insensitive). If Playmn can't be reached, let the player in.
+
+## Store deliveries
+
+The heartbeat reply also carries paid store orders for players in `players` who are online:
+```json
+{ "deliver": [{ "id": "…", "player": "Steve", "commands": ["lp user {player} parent add vip"] }] }
+```
+Run each command from the console with `{player}` (and `{uuid}`) replaced, then acknowledge:
+
+`POST /api/plugin/delivered` with the server key and `{ "ids": ["…"] }`. Unacknowledged orders come back on the next heartbeat, so keep a local "already ran" set to avoid running them twice.

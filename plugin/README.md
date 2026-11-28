@@ -8,6 +8,7 @@ Connects a Minecraft server to Playmn: links it to an owner's account and report
 - Reports players online every 30 seconds (`heartbeat-seconds` in `config.yml`).
 - Keeps players banned on the Playmn network off the server: checked when they join, and anyone banned while online is kicked at the next heartbeat. Turn off with `enforce-network-bans: false`.
 - Tracks playtime, blocks mined and mobs killed per player for leaderboards on your Playmn page (`track-stats`).
+- Delivers Playmn store purchases: runs the item's console commands when the buyer is online, then reports back.
 
 ## Build
 

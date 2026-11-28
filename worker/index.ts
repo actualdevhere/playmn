@@ -376,6 +376,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (path === "/plans" && method === "GET") return json({ plans: await getPlans(env) });
   if (path === "/wire/webhook" && method === "POST") return wireWebhook(req, env);
+  if (path.startsWith("/store/")) return store(req, env, user, path, method);
   if (path.startsWith("/billing")) return billing(req, env, user, path, method, url);
   if (path.startsWith("/admin/")) return admin(req, env, user, path, method, url);
 
@@ -401,6 +402,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path.startsWith("/owner/team")) return team(req, env, user, path, method);
     if (path.startsWith("/owner/seasons")) return ownerSeasons(req, env, user, path, method);
     if (path.startsWith("/owner/events")) return ownerEvents(req, env, user, path, method);
+    if (path.startsWith("/owner/store")) return ownerStore(req, env, user, path, method, url);
     const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
     if (hist && method === "GET") {
       const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(hist[1], user.id).first();
@@ -507,7 +509,20 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     await env.DB.prepare("INSERT INTO server_history (server_id, hour, peak) VALUES (?, ?, ?) ON CONFLICT (server_id, hour) DO UPDATE SET peak = MAX(peak, excluded.peak)")
       .bind(row.id, Math.floor(now() / 3600e3) * 3600e3, players).run();
     const names = (Array.isArray(b?.players) ? b!.players : []).filter((n) => typeof n === "string" && /^\w{1,16}$/.test(n)).slice(0, 500);
-    return json({ ok: true, kick: names.length ? await bannedAmong(env, names) : [] });
+    return json({ ok: true, kick: names.length ? await bannedAmong(env, names) : [], deliver: names.length ? await deliveriesFor(env, row.id, names) : [] });
+  }
+  // The plugin reports which store deliveries it ran.
+  if (path === "/plugin/delivered" && method === "POST") {
+    const auth = req.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+    const row = auth ? await env.DB.prepare("SELECT id FROM servers WHERE api_key_hash = ?").bind(await sha256(auth)).first<{ id: string }>() : null;
+    if (!row) return fail(401, "Unknown server key.");
+    const b = await body<{ ids?: string[] }>(req);
+    const ids = (b?.ids ?? []).filter((x) => typeof x === "string").slice(0, 100);
+    for (const oid of ids) {
+      const o = await env.DB.prepare("UPDATE store_orders SET status = 'delivered', delivered_at = ? WHERE id = ? AND server_id = ? AND status = 'paid' RETURNING buyer_id, item_name, number").bind(now(), oid, row.id).first<{ buyer_id: string | null; item_name: string; number: number }>();
+      if (o?.buyer_id) await notify(env, o.buyer_id, null, { category: "Servers", title: `${o.item_name} delivered in game`, detail: `Order #ST-${o.number}`, link: "/orders" });
+    }
+    return json({ ok: true });
   }
   // The plugin asks before letting a player join (AsyncPlayerPreLoginEvent).
   if (path === "/plugin/check" && method === "POST") {
@@ -855,7 +870,7 @@ type ServerRow = {
   hidden: number; suspended_at: number | null; verified_at: number | null };
 const SERVER_COLS = "id, name, slug, accent, logo, game_address, platform, version, connected_at, last_seen_at, players_online, tags, description, created_at, hidden, suspended_at, verified_at, boards";
 const GENRES = ["Survival", "PvP", "SMP", "Skyblock", "Bedwars", "Faction", "Economy", "Minigames", "Creative", "Practice"];
-const RESERVED = new Set(["www", "api", "app", "admin", "mc", "play", "playmn", "support", "help", "status", "mail"]);
+const RESERVED = new Set(["www", "api", "app", "admin", "mc", "play", "playmn", "support", "help", "status", "mail", "orders"]);
 const ACCENTS = ["#4F5BEA", "#10B981", "#EF4444", "#8B5CF6", "#F59E0B", "#EDEDEF"];
 
 function publicServer(r: ServerRow) {
@@ -1511,4 +1526,138 @@ async function wireWebhook(req: Request, env: Env): Promise<Response> {
     await settleFromWire(env, event.data.id);
   }
   return json({ received: true });
+}
+
+// ---------- Server stores ----------
+type ItemRow = { id: string; server_id: string; name: string; description: string; category: string; price: number; color: string; commands: string; active: number; sort: number };
+type OrderRow = { id: string; number: number; server_id: string; item_id: string | null; item_name: string; buyer_id: string | null; mc_name: string; amount: number; fee: number; commands: string; status: string; created_at: number; paid_at: number | null; delivered_at: number | null };
+const STORE_CATEGORIES = ["Ranks", "Kits", "Keys", "Coins", "Cosmetics", "Other"];
+const itemOut = (i: ItemRow, withCommands = false) => ({ id: i.id, name: i.name, description: i.description, category: i.category, price: i.price, color: i.color, active: !!i.active, sort: i.sort,
+  ...(withCommands ? { commands: JSON.parse(i.commands || "[]") as string[] } : {}) });
+const orderOut = (o: OrderRow & { server?: string; slug?: string }) => ({ id: o.id, number: `ST-${o.number}`, item: o.item_name, mcName: o.mc_name, amount: o.amount, fee: o.fee, status: o.status,
+  createdAt: o.created_at, paidAt: o.paid_at, deliveredAt: o.delivered_at, server: o.server, slug: o.slug });
+
+/** Paid orders waiting for a player who is online right now. */
+async function deliveriesFor(env: Env, serverId: string, names: string[]) {
+  const lower = names.map((n) => n.toLowerCase()).slice(0, 90);
+  const { results } = await env.DB.prepare(`SELECT id, mc_name, commands FROM store_orders WHERE server_id = ? AND status = 'paid' AND lower(mc_name) IN (${lower.map(() => "?").join(", ")}) LIMIT 20`)
+    .bind(serverId, ...lower).all<{ id: string; mc_name: string; commands: string }>();
+  return results.map((o) => ({ id: o.id, player: names.find((n) => n.toLowerCase() === o.mc_name.toLowerCase()) ?? o.mc_name, commands: (JSON.parse(o.commands || "[]") as string[]).slice(0, 20) }));
+}
+
+async function store(req: Request, env: Env, user: User | null, path: string, method: string): Promise<Response> {
+  // GET /store/:slug — public store
+  const pub = path === "/store/orders" ? null : path.match(/^\/store\/([a-z0-9-]{1,30})$/);
+  if (pub && method === "GET") {
+    const srv = await env.DB.prepare("SELECT s.id, s.name, s.slug, s.logo, s.accent, s.owner_id, s.connected_at FROM servers s WHERE s.slug = ? AND s.suspended_at IS NULL").bind(pub[1]).first<{ id: string; name: string; slug: string; logo: string | null; accent: string; owner_id: string; connected_at: number | null }>();
+    if (!srv || !srv.connected_at) return fail(404, "Store not found.");
+    const [{ results }, payout] = await Promise.all([
+      env.DB.prepare("SELECT * FROM store_items WHERE server_id = ? AND active = 1 ORDER BY sort, price").bind(srv.id).all<ItemRow>(),
+      env.DB.prepare("SELECT 1 FROM payout_accounts WHERE user_id = ?").bind(srv.owner_id).first(),
+    ]);
+    const mine = user ? await env.DB.prepare("SELECT * FROM store_orders WHERE server_id = ? AND buyer_id = ? ORDER BY created_at DESC LIMIT 10").bind(srv.id, user.id).all<OrderRow>() : null;
+    return json({ server: { name: srv.name, slug: srv.slug, logo: srv.logo, accent: srv.accent }, items: results.map((i) => itemOut(i)), open: !!payout, orders: (mine?.results ?? []).map(orderOut) });
+  }
+  if (!user) return fail(401, "Sign in to buy.");
+  // POST /store/:slug/orders {item, mcName}
+  const buy = path.match(/^\/store\/([a-z0-9-]{1,30})\/orders$/);
+  if (buy && method === "POST") {
+    const muted = await mutedFail(env, user); if (muted) return muted;
+    const b = await body<{ item?: string; mcName?: string }>(req);
+    const mc = String(b?.mcName ?? "").trim();
+    if (!/^\w{3,16}$/.test(mc)) return fail(400, "Enter your Minecraft name (3–16 letters, numbers or _).");
+    const item = await env.DB.prepare("SELECT i.*, s.owner_id FROM store_items i JOIN servers s ON s.id = i.server_id WHERE i.id = ? AND s.slug = ? AND i.active = 1 AND s.suspended_at IS NULL").bind(b?.item ?? "", buy[1]).first<ItemRow & { owner_id: string }>();
+    if (!item) return fail(404, "That item isn't for sale.");
+    const open = await env.DB.prepare("SELECT COUNT(*) AS n FROM store_orders WHERE buyer_id = ? AND status = 'pending'").bind(user.id).first<{ n: number }>();
+    if ((open?.n ?? 0) >= 3) return fail(400, "You have 3 unpaid orders. Pay or cancel one first.");
+    const fee = Math.round((item.price * (await userPlan(env, item.owner_id)).limits.fee) / 100);
+    const last = await env.DB.prepare("SELECT MAX(number) AS n FROM store_orders").first<{ n: number | null }>();
+    const o = { id: id(), number: Math.max(1000, last?.n ?? 1000) + 1 };
+    await env.DB.prepare("INSERT INTO store_orders (id, number, server_id, item_id, item_name, buyer_id, mc_name, amount, fee, commands, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(o.id, o.number, item.server_id, item.id, item.name, user.id, mc, item.price, fee, item.commands, now()).run();
+    await notify(env, item.owner_id, user.id, { category: "Servers", title: `New store order #ST-${o.number}: ${item.name}`, detail: `${mc} · ₮${item.price.toLocaleString("en-US")} · waiting for transfer`, link: "/owner/store" });
+    return json({ id: o.id }, 201);
+  }
+  // GET /store/orders/:id — buyer's order with the owner's bank details; POST .../cancel
+  const ord = path.match(/^\/store\/orders\/([\w-]+)(\/cancel)?$/);
+  if (ord) {
+    const o = await env.DB.prepare("SELECT o.*, s.name AS server, s.slug, s.owner_id FROM store_orders o JOIN servers s ON s.id = o.server_id WHERE o.id = ? AND o.buyer_id = ?").bind(ord[1], user.id).first<OrderRow & { server: string; slug: string; owner_id: string }>();
+    if (!o) return fail(404, "Order not found.");
+    if (ord[2] && method === "POST") {
+      await env.DB.prepare("UPDATE store_orders SET status = 'cancelled' WHERE id = ? AND status = 'pending'").bind(o.id).run();
+      return json({ ok: true });
+    }
+    const payTo = o.status === "pending" ? await env.DB.prepare("SELECT bank, account, iban, holder FROM payout_accounts WHERE user_id = ?").bind(o.owner_id).first<BankAccount>() : null;
+    return json({ order: orderOut(o), payTo });
+  }
+  if (path === "/store/orders" && method === "GET") {
+    const { results } = await env.DB.prepare("SELECT o.*, s.name AS server, s.slug FROM store_orders o JOIN servers s ON s.id = o.server_id WHERE o.buyer_id = ? ORDER BY o.created_at DESC LIMIT 50").bind(user.id).all<OrderRow & { server: string; slug: string }>();
+    return json({ orders: results.map(orderOut) });
+  }
+  return fail(404, "Not found.");
+}
+
+async function ownerStore(req: Request, env: Env, user: User, path: string, method: string, url: URL): Promise<Response> {
+  const sid = url.searchParams.get("server") ?? "";
+  const own = async (serverId: string) => env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(serverId, user.id).first();
+  if (path === "/owner/store" && method === "GET") {
+    if (!(await own(sid))) return fail(404, "Server not found.");
+    const month = new Date(); month.setUTCDate(1); month.setUTCHours(0, 0, 0, 0);
+    const [{ results: items }, { results: orders }, sales, payout] = await Promise.all([
+      env.DB.prepare("SELECT * FROM store_items WHERE server_id = ? ORDER BY sort, price").bind(sid).all<ItemRow>(),
+      env.DB.prepare("SELECT * FROM store_orders WHERE server_id = ? ORDER BY status = 'pending' DESC, created_at DESC LIMIT 100").bind(sid).all<OrderRow>(),
+      env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS total, COALESCE(SUM(fee), 0) AS fees FROM store_orders WHERE server_id = ? AND status IN ('paid', 'delivered') AND paid_at >= ?").bind(sid, month.getTime()).first<{ n: number; total: number; fees: number }>(),
+      env.DB.prepare("SELECT 1 FROM payout_accounts WHERE user_id = ?").bind(user.id).first(),
+    ]);
+    return json({ items: items.map((i) => itemOut(i, true)), orders: orders.map(orderOut), sales, categories: STORE_CATEGORIES, payout: !!payout });
+  }
+  const clean = (b: { name?: string; description?: string; category?: string; price?: number; color?: string; commands?: string[]; active?: boolean }) => {
+    const name = String(b.name ?? "").trim().slice(0, 40);
+    if (name.length < 2) return "Give the item a name.";
+    const price = Math.round(Number(b.price));
+    if (!(price >= 100 && price <= 10_000_000)) return "Price must be between ₮100 and ₮10,000,000.";
+    const commands = (Array.isArray(b.commands) ? b.commands : []).map((c) => String(c).trim().replace(/^\//, "").slice(0, 200)).filter(Boolean).slice(0, 10);
+    if (!commands.length) return "Add at least one command to run (e.g. lp user {player} parent add vip).";
+    return { name, description: String(b.description ?? "").trim().slice(0, 200), category: STORE_CATEGORIES.includes(String(b.category)) ? String(b.category) : "Other",
+      price, color: /^#[0-9A-Fa-f]{6}$/.test(String(b.color)) ? String(b.color) : "#4F5BEA", commands: JSON.stringify(commands), active: b.active === false ? 0 : 1 };
+  };
+  if (path === "/owner/store/items" && method === "POST") {
+    if (!(await own(sid))) return fail(404, "Server not found.");
+    const f = clean((await body(req)) ?? {});
+    if (typeof f === "string") return fail(400, f);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM store_items WHERE server_id = ?").bind(sid).first<{ n: number }>();
+    if ((n?.n ?? 0) >= 60) return fail(400, "A store can have up to 60 items.");
+    const iid = id();
+    await env.DB.prepare("INSERT INTO store_items (id, server_id, name, description, category, price, color, commands, active, sort, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(iid, sid, f.name, f.description, f.category, f.price, f.color, f.commands, f.active, n?.n ?? 0, now()).run();
+    return json({ id: iid }, 201);
+  }
+  const it = path.match(/^\/owner\/store\/items\/([\w-]+)$/);
+  if (it) {
+    const row = await env.DB.prepare("SELECT i.id FROM store_items i JOIN servers s ON s.id = i.server_id WHERE i.id = ? AND s.owner_id = ?").bind(it[1], user.id).first();
+    if (!row) return fail(404, "Item not found.");
+    if (method === "DELETE") { await env.DB.prepare("DELETE FROM store_items WHERE id = ?").bind(it[1]).run(); return json({ ok: true }); }
+    if (method === "PATCH") {
+      const f = clean((await body(req)) ?? {});
+      if (typeof f === "string") return fail(400, f);
+      await env.DB.prepare("UPDATE store_items SET name = ?, description = ?, category = ?, price = ?, color = ?, commands = ?, active = ? WHERE id = ?")
+        .bind(f.name, f.description, f.category, f.price, f.color, f.commands, f.active, it[1]).run();
+      return json({ ok: true });
+    }
+  }
+  const od = path.match(/^\/owner\/store\/orders\/([\w-]+)$/);
+  if (od && method === "PATCH") {
+    const b = await body<{ status?: string }>(req);
+    const o = await env.DB.prepare("SELECT o.* FROM store_orders o JOIN servers s ON s.id = o.server_id WHERE o.id = ? AND s.owner_id = ?").bind(od[1], user.id).first<OrderRow>();
+    if (!o) return fail(404, "Order not found.");
+    if (b?.status === "paid" && o.status === "pending") {
+      await env.DB.prepare("UPDATE store_orders SET status = 'paid', paid_at = ? WHERE id = ?").bind(now(), o.id).run();
+      if (o.buyer_id) await notify(env, o.buyer_id, user.id, { category: "Servers", title: `Payment confirmed: ${o.item_name}`, detail: `It's delivered next time ${o.mc_name} is online.`, link: "/orders" });
+      return json({ ok: true });
+    }
+    if (b?.status === "cancelled" && o.status === "pending") { await env.DB.prepare("UPDATE store_orders SET status = 'cancelled' WHERE id = ?").bind(o.id).run(); return json({ ok: true }); }
+    if (b?.status === "redeliver" && o.status === "delivered") { await env.DB.prepare("UPDATE store_orders SET status = 'paid', delivered_at = NULL WHERE id = ?").bind(o.id).run(); return json({ ok: true }); }
+    return fail(400, "That order can't change like that.");
+  }
+  return fail(404, "Not found.");
 }

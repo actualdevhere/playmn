@@ -84,6 +84,7 @@ function Account() {
           <Link role="menuitem" to="/edit-profile" style={{...menuItem, borderTop: "1px solid #222226"}}>Settings</Link>
           <Link role="menuitem" to="/owner" style={{...menuItem, borderTop: "1px solid #222226"}}>Server dashboard</Link>
           <Link role="menuitem" to="/setup" style={{...menuItem, borderTop: "1px solid #222226"}}>Add your server</Link>
+          <Link role="menuitem" to="/orders" style={{...menuItem, borderTop: "1px solid #222226"}}>My orders</Link>
           <Link role="menuitem" to="/support" style={{...menuItem, borderTop: "1px solid #222226"}}>Support</Link>
           {user?.isAdmin && <Link role="menuitem" to="/admin" style={{...menuItem, borderTop: "1px solid #222226", color: "#4F5BEA"}}>Playmn admin</Link>}
           <button role="menuitem" type="button" onClick={() => logOut().then(() => navigate("/logins"))} style={{...menuItem, borderTop: "1px solid #222226", color: "#FF8A5B"}}>Log out</button>
