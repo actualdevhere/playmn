@@ -442,6 +442,27 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (path === "/owner/layout" && method === "PUT") return ownerLayout(req, env, user, url);
     if (path === "/owner/network" || path === "/owner/safety") return ownerNetwork(req, env, user, path, method, url);
     if (path.startsWith("/owner/achievements")) return ownerAchievements(req, env, user, path, method, url);
+    const dash = path.match(/^\/owner\/servers\/([\w-]+)\/dashboard$/);
+    if (dash && method === "GET") {
+      const srv = await env.DB.prepare("SELECT id, players_online, last_seen_at, connected_at, version, platform FROM servers WHERE id = ? AND owner_id = ?").bind(dash[1], user.id)
+        .first<{ id: string; players_online: number; last_seen_at: number | null; connected_at: number | null; version: string | null; platform: string | null }>();
+      if (!srv) return fail(404, "Server not found.");
+      const day = new Date(); day.setUTCHours(0, 0, 0, 0); const today = day.getTime();
+      const [peak, sales, pending, newPlayers, players, orders] = await Promise.all([
+        env.DB.prepare("SELECT MAX(peak) AS p FROM server_history WHERE server_id = ? AND hour >= ?").bind(srv.id, today).first<{ p: number | null }>(),
+        env.DB.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS sum FROM store_orders WHERE server_id = ? AND status IN ('paid','delivered') AND created_at >= ?").bind(srv.id, today).first<{ n: number; sum: number }>(),
+        env.DB.prepare("SELECT id, number, item_name, mc_name, amount, created_at FROM store_orders WHERE server_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT 5").bind(srv.id).all<{ id: string; number: number; item_name: string; mc_name: string; amount: number; created_at: number }>(),
+        env.DB.prepare("SELECT COUNT(*) AS n FROM player_stats WHERE server_id = ? AND playtime < 7200 AND updated_at >= ?").bind(srv.id, today).first<{ n: number }>(),
+        env.DB.prepare("SELECT COUNT(*) AS n FROM player_stats WHERE server_id = ?").bind(srv.id).first<{ n: number }>(),
+        env.DB.prepare("SELECT number, item_name, mc_name, amount, status, created_at FROM store_orders WHERE server_id = ? ORDER BY created_at DESC LIMIT 6").bind(srv.id).all<{ number: number; item_name: string; mc_name: string; amount: number; status: string; created_at: number }>(),
+      ]);
+      const online = !!srv.last_seen_at && now() - srv.last_seen_at < 120_000;
+      return json({
+        online, playersOnline: online ? srv.players_online : 0, peakToday: peak?.p ?? 0, salesToday: sales?.sum ?? 0, ordersToday: sales?.n ?? 0,
+        newPlayers: newPlayers?.n ?? 0, players: players?.n ?? 0, pending: pending.results, orders: orders.results,
+        version: srv.version, platform: srv.platform, lastSeen: srv.last_seen_at, connected: !!srv.connected_at,
+      });
+    }
     const hist = path.match(/^\/owner\/servers\/([\w-]+)\/history$/);
     if (hist && method === "GET") {
       const srv = await env.DB.prepare("SELECT id FROM servers WHERE id = ? AND owner_id = ?").bind(hist[1], user.id).first();

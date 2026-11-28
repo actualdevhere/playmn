@@ -2,6 +2,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useOutletContext, useParams, Outlet } from "react-router-dom";
 import { avatar } from "../lib/avatar";
+import { ADMIN_ICONS } from "./admin-icons";
 import { api } from "../lib/api";
 import StorePage from "../screens/StorePage";
 import { BrandingEditor } from "../screens/OwnerBranding";
@@ -194,55 +195,139 @@ function Store() {
 /** The server's own admin panel (/s/<slug>/admin), owner only. Same look as the design's Cubiq admin. */
 function AdminLayout() {
   const { slug = "" } = useParams();
+  const { pathname } = useLocation();
   const { user, loaded } = useSession();
   const [site, setSite] = useState<Site | null>(null);
   const [missing, setMissing] = useState(false);
-  useEffect(() => { api<{ site: Site }>(`/site/${slug}`).then((x) => setSite(x.site)).catch(() => setMissing(true)); }, [slug]);
+  const [pending, setPending] = useState(0);
+  useEffect(() => { api<{ site: Site }>(`/site/${slug}`).then((x) => { setSite(x.site); document.title = `Admin · ${x.site.name}`; }).catch(() => setMissing(true)); }, [slug]);
+  useEffect(() => { if (site && user && user.name.toLowerCase() === site.owner.toLowerCase()) api<{ pending: unknown[] }>(`/owner/servers/${site.id}/dashboard`).then((d) => setPending(d.pending.length)).catch(() => {}); }, [site, user, pathname]);
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   if (loaded && !user) return <Navigate to={loginPath(`/s/${slug}/admin`)} replace />;
   if (missing) return <Navigate to="/owner" replace />;
   if (!site || !loaded) return <div style={{minHeight: "100vh", background: "#0A0A0B"}} aria-busy="true" />;
   if (user!.name.toLowerCase() !== site.owner.toLowerCase()) {
-    return <div style={{minHeight: "100vh", background: "#0A0A0B", color: "#8E8E96", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: "12px", fontFamily: "Inter, system-ui, sans-serif"}}><div style={{fontSize: "22px", color: "#EDEDEF", fontWeight: "700"}}>{`Only ${site.owner} can manage ${site.name}`}</div><Link to={`/s/${slug}`} style={{color: "#4F5BEA"}}>Back to site</Link></div>;
+    return <div style={{minHeight: "100vh", background: "#0A0A0B", color: "#8E8E96", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: "12px", fontFamily: "Inter, system-ui, sans-serif"}}><div style={{fontSize: "22px", color: "#EDEDEF", fontWeight: "700"}}>{`Only ${site.owner} can manage ${site.name}`}</div><Link to={`/s/${slug}`} style={{color: "#4F5BEA"}}>{"Back to site"}</Link></div>;
   }
-  const item = (to: string, label: string, end = false) => {
-    const style = (active: boolean): CSSProperties => ({height: "38px", padding: "0 12px", borderRadius: "8px", display: "flex", alignItems: "center", gap: "12px", textDecoration: "none", fontSize: "14px", fontWeight: active ? "600" : "500", color: active ? "#EDEDEF" : "#8E8E96", background: active ? "#19191C" : "transparent"});
-    // Pages the owner dashboard already has open there (one place to manage them).
-    return to.startsWith("/owner") ? <Link key={to} to={to} style={style(false)}>{label}<span style={{marginLeft: "auto", fontSize: "11px", color: "#55555C"}}>{"↗"}</span></Link>
-      : <NavLink key={to} end={end} to={to} style={({ isActive }) => style(isActive)}>{label}</NavLink>;
-  };
+  const style = (active: boolean): CSSProperties => ({height: "38px", padding: "0 12px", borderRadius: "8px", display: "flex", alignItems: "center", gap: "12px", textDecoration: "none", fontSize: "14px", fontWeight: active ? "600" : "500", color: active ? "#EDEDEF" : "#8E8E96", background: active ? "#19191C" : "transparent"});
+  // Pages that live in the owner dashboard open there (↗), so there's one place to manage each.
+  const item = (to: string, label: string, icon: string, extra?: ReactNode, end = false) => to.startsWith("/owner")
+    ? <Link key={to} to={to} style={style(false)}>{ADMIN_ICONS[icon]}{label}{extra ?? <span style={{marginLeft: "auto", fontSize: "11px", color: "#55555C"}}>{"↗"}</span>}</Link>
+    : <NavLink key={to} end={end} to={to} style={({ isActive }) => style(isActive)}>{ADMIN_ICONS[icon]}{label}{extra}</NavLink>;
+  const badge = (n: number) => n > 0 ? <span style={{marginLeft: "auto", height: "20px", minWidth: "20px", padding: "0 6px", boxSizing: "border-box", borderRadius: "10px", background: "#4F5BEA", color: "#FFFFFF", fontSize: "11px", fontWeight: "700", display: "flex", alignItems: "center", justifyContent: "center"}}>{n}</span> : undefined;
   return (
     <div className="side-frame" style={{width: "100%", boxSizing: "border-box", minHeight: "100vh", display: "flex", background: "#0A0A0B", fontFamily: "Inter, system-ui, sans-serif", color: "#EDEDEF"}}>
-      <style>{"body{margin:0;background:#0A0A0B} button{font-family:inherit}"}</style>
-      <nav className="side-menu" aria-label="Admin" style={{width: "232px", flex: "none", boxSizing: "border-box", margin: "12px 0 12px 12px", padding: "18px 12px", borderRadius: "14px", background: "#121214", boxShadow: "0 8px 24px rgba(0,0,0,.35)", display: "flex", flexDirection: "column", gap: "2px", position: "sticky", top: "12px", height: "calc(100vh - 24px)"}}>
-        <Link to={`/s/${slug}/admin`} style={{display: "flex", alignItems: "center", gap: "10px", padding: "0 8px 18px", textDecoration: "none", color: "#EDEDEF"}}>
-          {site.logo ? <img alt="" height="28" src={site.logo} style={{width: "28px", height: "28px", objectFit: "contain"}} width="28" /> : <span style={{width: "28px", height: "28px", borderRadius: "7px", background: site.accent, fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{site.name[0].toUpperCase()}</span>}
-          <span><div style={{fontSize: "16px", fontWeight: "700"}}>{site.name}</div><div style={{fontSize: "10px", color: "#8E8E96", letterSpacing: ".08em"}}>{"ADMIN PANEL"}</div></span>
-        </Link>
-        {item(`/s/${slug}/admin`, "Dashboard", true)}
-        {item("/owner/store", "Store")}{item("/owner/billing", "Payments")}{item("/owner/team", "Staff")}
-        {item(`/s/${slug}/admin/editor`, "Site editor")}
-        {item(`/s/${slug}/admin/branding`, "Branding")}
-        {item("/owner/network", "Settings")}
-        <Link to={`/s/${slug}`} style={{marginTop: "auto", height: "38px", padding: "0 12px", borderRadius: "8px", display: "flex", alignItems: "center", fontSize: "14px", color: "#8E8E96", textDecoration: "none"}}>{"← Back to site"}</Link>
+      <style>{"body{margin:0;background:#0A0A0B} a{color:#60A5FA} a:hover{color:#93C5FD} button{font-family:inherit} @media (max-width:720px){.site-grid{grid-template-columns:minmax(0,1fr)!important}.site-pad{padding-left:16px!important;padding-right:16px!important}.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}}"}</style>
+      <nav className="side-menu" aria-label="Admin" style={{width: "232px", flex: "none", boxSizing: "border-box", margin: "12px 0 12px 12px", padding: "18px 12px", borderRadius: "14px", background: "#121214", boxShadow: "0 8px 24px rgba(0,0,0,.35)", display: "flex", flexDirection: "column", gap: "2px", position: "sticky", top: "12px", height: "calc(100vh - 24px)", overflowY: "auto"}}>
+        <div style={{display: "flex", alignItems: "center", gap: "10px", padding: "0 8px 6px"}}>
+          {site.logo ? <img alt={`${site.name} logo`} height="28" src={site.logo} style={{width: "28px", height: "28px", flex: "none", objectFit: "contain"}} width="28" /> : <span style={{width: "28px", height: "28px", flex: "none", borderRadius: "7px", background: site.accent, fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{site.name[0].toUpperCase()}</span>}
+          <span style={{fontSize: "18px", fontWeight: "700", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{site.name}</span>
+        </div>
+        <div style={{padding: "0 8px 16px", fontSize: "11px", fontWeight: "600", letterSpacing: ".08em", color: "#8E8E96"}}>{"ADMIN PANEL"}</div>
+        {item(`/s/${slug}/admin`, "Dashboard", "Dashboard", undefined, true)}
+        {item(`/s/${slug}/admin/editor`, "Site editor", "Modes")}
+        {item("/owner/stats", "Players", "Players")}
+        {item("/owner/store", "Store", "Store", badge(pending))}
+        {item("/owner/billing", "Payments", "Payments")}
+        {item("/owner/safety", "Safety", "Bans")}
+        {item("/owner/team", "Staff", "Staff")}
+        {item(`/s/${slug}/admin/branding`, "Branding", "Branding")}
+        {item("/owner/network", "Settings", "Settings")}
+        <Link to={`/s/${slug}`} style={{...style(false), marginTop: "auto"}}>{ADMIN_ICONS["Back to site"]}{"Back to site"}</Link>
       </nav>
-      <div className="page-enter" style={{flex: "1", minWidth: "0", padding: "12px clamp(12px, 3vw, 24px) 40px", display: "flex"}}><Outlet context={site} /></div>
+      <div key={pathname} className="page-enter" style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}><Outlet context={site} /></div>
     </div>
+  );
+}
+
+type Dash = { online: boolean; playersOnline: number; peakToday: number; salesToday: number; ordersToday: number; newPlayers: number; players: number; version: string | null; platform: string | null; lastSeen: number | null; connected: boolean;
+  pending: { id: string; number: number; item_name: string; mc_name: string; amount: number; created_at: number }[];
+  orders: { number: number; item_name: string; mc_name: string; amount: number; status: string; created_at: number }[] };
+const ago = (t: number) => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? "now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`; };
+const mnt = (n: number) => `₮${n.toLocaleString("en-US")}`;
+const AdminHeader = ({ title }: { title: string }) => {
+  const { user } = useSession();
+  const me = avatar(user?.avatar);
+  return <header className="site-pad" style={{height: "64px", flex: "none", padding: "0 28px", display: "flex", alignItems: "center", gap: "12px"}}><h1 style={{margin: "0", fontSize: "18px", fontWeight: "600", marginRight: "auto"}}>{title}</h1><Link aria-label="My profile" to={user ? `/u/${user.name}` : "/"} style={{display: "flex"}}><img alt="" height="34" src={me.src} style={{width: "34px", height: "34px", flex: "none", borderRadius: "4px", ...me.style}} width="34" /></Link></header>;
+};
+
+/** The design's "Players · 24 h" card: the same peaks the owner chart uses. */
+function PlayersCard({ serverId }: { serverId: string }) {
+  const [days, setDays] = useState(1);
+  const [points, setPoints] = useState<{ hour: number; peak: number }[] | null>(null);
+  useEffect(() => { setPoints(null); api<{ points: { hour: number; peak: number }[] }>(`/owner/servers/${serverId}/history?days=${days}`).then((r) => setPoints(r.points)).catch(() => setPoints([])); }, [serverId, days]);
+  const step = days === 1 ? 3600e3 : 864e5, n = days === 1 ? 24 : days;
+  const start = Math.floor(Date.now() / step) * step - (n - 1) * step;
+  const bars = Array.from({ length: n }, (_, i) => start + i * step).map((t) => ({ t, v: Math.max(0, ...(points ?? []).filter((p) => p.hour >= t && p.hour < t + step).map((p) => p.peak)) }));
+  const max = Math.max(1, ...bars.map((b) => b.v));
+  const label = (t: number) => days === 1 ? new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const seg = (on: boolean): CSSProperties => ({height: "34px", padding: "0 14px", borderRadius: "4px", border: "0", fontSize: "13px", background: on ? "#222226" : "transparent", color: on ? "#EDEDEF" : "#8E8E96", cursor: "pointer"});
+  return (
+    <section style={card}>
+      <div style={{display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap"}}><h3 style={cardTitle}>{`Players · ${days === 1 ? "24 h" : `${days} d`}`}</h3>
+        <span style={{marginLeft: "auto"}}><div style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "6px", background: "#121214", border: "1px solid #2A2A2F"}}>
+          {([[1, "24 h"], [7, "7 d"], [30, "30 d"]] as const).map(([d, t]) => <button key={d} type="button" aria-pressed={days === d} onClick={() => setDays(d)} style={seg(days === d)}>{t}</button>)}
+        </div></span></div>
+      <div role="img" aria-label="Players online over time" style={{display: "flex", alignItems: "flex-end", gap: n > 24 ? "3px" : "4px", height: "160px"}}>
+        {bars.map((b, i) => <span key={b.t} title={`${label(b.t)}: ${b.v} players`} style={{flex: "1", minWidth: "0", height: `${Math.max(2, Math.round((b.v / max) * 150))}px`, borderRadius: "3px 3px 0 0", background: i === n - 1 ? "#4F5BEA" : b.v ? "#2E3460" : "#19191C", transition: "height .4s"}} />)}
+      </div>
+      <div style={{display: "flex", justifyContent: "space-between", fontSize: "12px", color: "#8E8E96"}}><span>{label(bars[0].t)}</span><span>{points && !points.length ? "No data yet: it fills in while the plugin reports." : ""}</span><span>{"now"}</span></div>
+    </section>
   );
 }
 
 function AdminDashboard() {
   const site = useSite();
-  const card: CSSProperties = {padding: "20px", borderRadius: "16px", background: "#121214", display: "flex", flexDirection: "column", gap: "6px", color: "#EDEDEF", textDecoration: "none"};
+  const [d, setD] = useState<Dash | null>(null);
+  useEffect(() => { api<Dash>(`/owner/servers/${site.id}/dashboard`).then(setD).catch(() => {}); }, [site.id]);
+  const stat = (k: string, v: string, x: string) => <div style={{padding: "2px 0 2px 16px", boxShadow: "inset 1px 0 0 #222226"}}><div style={{fontSize: "12px", color: "#8E8E96"}}>{k}</div><div style={{marginTop: "4px", fontSize: "20px", fontWeight: "600"}}>{v}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{x}</div></div>;
+  const head: CSSProperties = {display: "grid", gridTemplateColumns: "1.4fr 1.6fr .8fr .6fr", gap: "16px", padding: "0 20px", height: "44px", alignItems: "center", fontSize: "12px", fontWeight: "600", letterSpacing: ".06em", textTransform: "uppercase", color: "#8E8E96"};
+  const row: CSSProperties = {display: "grid", gridTemplateColumns: "1.4fr 1.6fr .8fr .6fr", gap: "16px", alignItems: "center", padding: "0 20px", minHeight: "56px", borderTop: "1px solid #2A2A2F", fontSize: "14px"};
+  const outline: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "1px solid #2A2A2F", background: "#121214", color: "#EDEDEF", fontSize: "14px", textDecoration: "none", display: "inline-flex", alignItems: "center"};
   return (
-    <main style={{flex: "1", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
-      <div style={{fontSize: "26px", fontWeight: "700", letterSpacing: "-0.02em"}}>{"Dashboard"}</div>
-      <div className="server-stats" style={{display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "14px"}}>
-        {([["Players online", site.online ? String(site.playersOnline) : "Offline"], ["Peak this week", String(site.peak7d)], ["Items on sale", String(site.items.length)], ["Staff", String(site.staff.length)]] as const).map(([k, v]) => (
-          <div key={k} style={{padding: "20px 0 0", borderTop: "1px solid #19191C"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{k}</span><div style={{marginTop: "10px", fontSize: "28px", fontWeight: "700"}}>{v}</div></div>))}
-      </div>
-      <div className="card-grid" style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "14px"}}>
-        {([[`/s/${site.slug}/admin/editor`, "Site editor", "Build your home page from blocks"], [`/s/${site.slug}/admin/branding`, "Branding", "Logo, colours, banner, links and rules for this site"], ["/owner/store", "Store", "Items, orders and sales"], ["/owner/team", "Staff", "Who helps run the server"], ["/owner/events", "Events", "Cups and brackets"], ["/owner/stats", "Stats", "Players online, leaderboards, achievements"], [`/s/${site.slug}`, "View site", "See it as players do"]] as const).map(([to, t, x]) => (
-          <Link key={t} to={to} style={card}><span style={{fontSize: "16px", fontWeight: "600"}}>{t}</span><span style={{fontSize: "13px", color: "#8E8E96"}}>{x}</span></Link>))}
+    <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}>
+      <AdminHeader title="Dashboard" />
+      <div className="site-pad" style={{padding: "8px 28px 28px", display: "flex", flexDirection: "column", gap: "20px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}>
+        <div className="stat-grid" style={{display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px"}}>
+          {stat("Online now", d ? (d.online ? String(d.playersOnline) : "Offline") : "…", d ? `peak ${d.peakToday} today` : "")}
+          {stat("New players", d ? String(d.newPlayers) : "…", d ? `today · ${d.players} total` : "")}
+          {stat("Sales today", d ? mnt(d.salesToday) : "…", d ? `${d.ordersToday} order${d.ordersToday === 1 ? "" : "s"}` : "")}
+          {stat("Waiting orders", d ? String(d.pending.length) : "…", "not paid yet")}
+        </div>
+        <div className="site-grid" style={{display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: "20px", alignItems: "start"}}>
+          <div style={{display: "flex", flexDirection: "column", gap: "16px", minWidth: "0"}}>
+            <PlayersCard serverId={site.id} />
+            <h3 style={cardTitle}>{"Recent orders"}</h3>
+            <div style={{border: "1px solid #2A2A2F", borderRadius: "6px", background: "#121214", overflowX: "auto"}}><div style={{minWidth: "560px"}}>
+              <div className="keep-grid" style={head}><div>{"Player"}</div><div>{"Item"}</div><div>{"Price"}</div><div>{"Time"}</div></div>
+              {d && d.orders.length === 0 && <div style={{...row, display: "flex", color: "#8E8E96"}}>{"No orders yet. "}<Link to="/owner/store" style={{marginLeft: "6px"}}>{"Add store items"}</Link></div>}
+              {d?.orders.map((o) => (
+                <div key={o.number} className="keep-grid" style={row}>
+                  <div style={{minWidth: "0", display: "flex", alignItems: "center", gap: "10px"}}><img alt="" height="26" src="/blob/b10fc9c45160663da0fe5cef7fd93fa4.png" style={{width: "26px", height: "26px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="26" /><span style={{overflow: "hidden", textOverflow: "ellipsis"}}>{o.mc_name}</span></div>
+                  <div style={{minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{o.item_name}{o.status === "pending" && <span style={{marginLeft: "8px", fontSize: "12px", color: "#FBBF24"}}>{"waiting"}</span>}{o.status === "cancelled" && <span style={{marginLeft: "8px", fontSize: "12px", color: "#8E8E96"}}>{"cancelled"}</span>}</div>
+                  <div>{mnt(o.amount)}</div><div><span style={{color: "#8E8E96"}}>{ago(o.created_at)}</span></div>
+                </div>))}
+            </div></div>
+          </div>
+          <div style={{display: "flex", flexDirection: "column", gap: "16px"}}>
+            <section style={card}>
+              <div style={{display: "flex"}}><h3 style={cardTitle}>{"Waiting orders"}</h3><Link style={{marginLeft: "auto", fontSize: "13px"}} to="/owner/store">{"View all"}</Link></div>
+              {d && d.pending.length === 0 && <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Nothing waiting."}</div>}
+              {d?.pending.map((o) => (
+                <div key={o.id} style={{display: "flex", gap: "12px", alignItems: "center"}}><span style={{width: "8px", height: "8px", flex: "none", borderRadius: "50%", background: Date.now() - o.created_at > 864e5 ? "#FF8A5B" : "#FBBF24"}} />
+                  <div style={{flex: "1", minWidth: "0"}}><div style={{fontWeight: "500", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{`${o.mc_name} · ${o.item_name}`}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{`#ST-${o.number} · ${mnt(o.amount)}`}</div></div>
+                  <span style={{fontSize: "12px", color: "#8E8E96"}}>{ago(o.created_at)}</span></div>))}
+            </section>
+            <section style={card}>
+              <h3 style={cardTitle}>{"Server"}</h3>
+              {kv("Status", <span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#EDEDEF"}}><span style={{width: "7px", height: "7px", borderRadius: "50%", background: d?.online ? "#4ADE80" : "#55555C"}} />{d ? (d.online ? "Online" : d.connected ? "Offline" : "Plugin not linked") : "…"}</span>)}
+              {kv("Version", d?.version?.match(/\d+\.\d+(\.\d+)?/)?.[0] ?? "—")}
+              {kv("Platform", d?.platform ?? "—")}
+              {kv("Last heartbeat", d?.lastSeen ? ago(d.lastSeen) : "never")}
+              <div style={{display: "flex", gap: "8px", flexWrap: "wrap"}}><Link to={`/s/${site.slug}/admin/editor`} style={outline}>{"Edit site"}</Link><Link to={d?.connected ? "/owner/stats" : "/owner"} style={outline}>{d?.connected ? "Stats" : "Link plugin"}</Link></div>
+            </section>
+          </div>
+        </div>
       </div>
     </main>
   );
@@ -250,7 +335,7 @@ function AdminDashboard() {
 
 function AdminBranding() {
   const site = useSite();
-  return <div style={{flex: "1", minWidth: "0"}}><BrandingEditor serverId={site.id} serverName={site.name} /></div>;
+  return <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}><div className="site-pad" style={{padding: "12px 28px 28px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}><BrandingEditor serverId={site.id} serverName={site.name} /></div></main>;
 }
 
 export default function ServerSite() {

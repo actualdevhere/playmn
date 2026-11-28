@@ -135,7 +135,7 @@ button[style*="background: transparent"][style*="border-radius"]:hover:not([role
   .page-enter [style*="grid-template-columns: repeat(4"],
   .page-enter [style*="grid-template-columns: repeat(5"],
   .page-enter [style*="grid-template-columns: repeat(6"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
-  .page-enter [style*="grid-template-columns"]:not([style*="grid-template-columns: repeat("]):not([style*="1fr 1fr"]) { grid-template-columns: minmax(0, 1fr) !important; }
+  .page-enter [style*="grid-template-columns"]:not([style*="grid-template-columns: repeat("]):not([style*="1fr 1fr"]):not(.keep-grid) { grid-template-columns: minmax(0, 1fr) !important; }
   .page-enter [style*="grid-template-columns: 1fr 1fr 1fr"] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
 
   /* Fixed-width panels and columns shrink to fit. */
