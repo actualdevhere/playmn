@@ -193,7 +193,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ posts: results.map(({ discord_id, discord_avatar, ...p }) => ({ ...p, images: JSON.parse(p.images), mine: !!p.mine, avatar: avatarOf({ discord_id, discord_avatar }) })) });
   }
   if (path === "/posts" && method === "POST") {
-    const denied = needUser(); if (denied) return denied;
+    const denied = needUser() ?? await mutedFail(env, user!); if (denied) return denied;
     const b = await body<{ server?: string; text?: string; images?: string[]; attach?: string | null }>(req);
     const text = (b?.text ?? "").trim().slice(0, 2000);
     const images = Array.isArray(b?.images) ? b!.images.filter((s) => typeof s === "string" && s.startsWith("/")).slice(0, 4) : [];
@@ -222,7 +222,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return json({ replies: results.map(({ discord_id, discord_avatar, ...r }) => ({ ...r, mine: !!r.mine, avatar: avatarOf({ discord_id, discord_avatar }) })) });
   }
   if (path === "/replies" && method === "POST") {
-    const denied = needUser(); if (denied) return denied;
+    const denied = needUser() ?? await mutedFail(env, user!); if (denied) return denied;
     const b = await body<{ post?: string; text?: string }>(req);
     const text = (b?.text ?? "").trim().slice(0, 2000);
     if (!b?.post || !text) return fail(400, "Write a reply first.");
@@ -367,15 +367,24 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
 
   if (path === "/support" || path.startsWith("/support/")) return support(req, env, user, path, method);
+  if (path === "/announcement" && method === "GET") {
+    const a = await getSetting<{ text: string; on: boolean; at: number }>(env, "announcement");
+    return json({ announcement: a?.on && a.text ? { text: a.text, at: a.at } : null });
+  }
+  if (path === "/plans" && method === "GET") return json({ plans: await getPlans(env) });
+  if (path.startsWith("/billing")) return billing(req, env, user, path, method);
   if (path.startsWith("/admin/")) return admin(req, env, user, path, method, url);
 
   if (path === "/reports" && method === "POST") {
     if (!user) return fail(401, "Sign in to report.");
     const b = await body<{ kind?: string; id?: string; reason?: string }>(req);
-    const kind = b?.kind === "reply" ? "reply" : b?.kind === "post" ? "post" : null;
+    const kind = b?.kind === "reply" ? "reply" : b?.kind === "post" ? "post" : b?.kind === "dm" ? "dm" : null;
     const reason = (b?.reason ?? "").trim().slice(0, 60);
     if (!kind || !b?.id || !REPORT_REASONS.includes(reason)) return fail(400, "Pick a reason.");
-    const exists = await env.DB.prepare(`SELECT user_id FROM ${kind === "post" ? "posts" : "replies"} WHERE id = ?`).bind(b.id).first<{ user_id: string }>();
+    const exists = kind === "dm"
+      // Only someone in the conversation can report a DM.
+      ? await env.DB.prepare("SELECT m.from_user AS user_id FROM dm_messages m JOIN dm_threads t ON t.id = m.thread_id WHERE m.id = ? AND (t.user_a = ? OR t.user_b = ?)").bind(b.id, user.id, user.id).first<{ user_id: string }>()
+      : await env.DB.prepare(`SELECT user_id FROM ${kind === "post" ? "posts" : "replies"} WHERE id = ?`).bind(b.id).first<{ user_id: string }>();
     if (!exists) return fail(404, "That's already gone.");
     if (exists.user_id === user.id) return fail(400, "You can't report your own post.");
     await env.DB.prepare("INSERT OR IGNORE INTO reports (id, kind, target_id, reporter_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)").bind(id(), kind, b.id, user.id, reason, now()).run();
@@ -658,6 +667,7 @@ async function dm(req: Request, env: Env, user: User, path: string, method: stri
   }
   // Start (or find) a conversation with a player by name.
   if (path === "/dm" && method === "POST") {
+    const muted = await mutedFail(env, user); if (muted) return muted;
     const b = await body<{ to?: string; text?: string }>(req);
     const other = b?.to ? await env.DB.prepare("SELECT id, name FROM users WHERE name = ?").bind(b.to.trim()).first<User>() : null;
     if (!other) return fail(404, "No Playmn player with that name.");
@@ -691,6 +701,7 @@ async function dm(req: Request, env: Env, user: User, path: string, method: stri
     });
   }
   if (sub === "messages" && method === "POST") {
+    const muted = await mutedFail(env, user); if (muted) return muted;
     const b = await body<{ text?: string }>(req);
     if (!b?.text?.trim()) return fail(400, "Write a message first.");
     // Replying to a request accepts it.
@@ -1051,9 +1062,13 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
     });
   }
   if (path === "/admin/counts" && method === "GET") {
-    const reports = await env.DB.prepare("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open'").first<{ n: number }>();
-    const tickets = await env.DB.prepare("SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'").first<{ n: number }>();
-    return json({ reports: reports?.n ?? 0, support: tickets?.n ?? 0 });
+    const n = async (sql: string) => (await env.DB.prepare(sql).first<{ n: number }>())?.n ?? 0;
+    return json({
+      reports: await n("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open' AND kind != 'dm'"),
+      chat: await n("SELECT COUNT(DISTINCT target_id) AS n FROM reports WHERE status = 'open' AND kind = 'dm'"),
+      support: await n("SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'"),
+      payments: await n("SELECT COUNT(*) AS n FROM invoices WHERE status = 'pending'"),
+    });
   }
   if (path === "/admin/support" && method === "GET") {
     const view = url.searchParams.get("view") ?? "open";
@@ -1076,15 +1091,16 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
     }
     return json({ ok: true });
   }
+  if (path.startsWith("/admin/payments") || path.startsWith("/admin/settings") || path.startsWith("/admin/chat")) return adminMore(req, env, user, path, method);
   if (path === "/admin/reports" && method === "GET") {
     const status = url.searchParams.get("status") === "resolved" ? "resolved" : "open";
     const { results } = await env.DB.prepare(`SELECT r.kind, r.target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT r.reason) AS reasons, MIN(r.created_at) AS first, MAX(r.status) AS status, MAX(h.name) AS handler,
         COALESCE(p.text, rp.text) AS text, COALESCE(p.server, '') AS server, a.name AS author, a.banned_at AS author_banned
       FROM reports r LEFT JOIN posts p ON r.kind = 'post' AND p.id = r.target_id LEFT JOIN replies rp ON r.kind = 'reply' AND rp.id = r.target_id
       LEFT JOIN users a ON a.id = COALESCE(p.user_id, rp.user_id) LEFT JOIN users h ON h.id = r.handled_by
-      WHERE ${status === "open" ? "r.status = 'open'" : "r.status != 'open'"} GROUP BY r.kind, r.target_id ORDER BY ${status === "open" ? "n DESC, first" : "MAX(r.handled_at) DESC"} LIMIT 100`)
+      WHERE r.kind != 'dm' AND ${status === "open" ? "r.status = 'open'" : "r.status != 'open'"} GROUP BY r.kind, r.target_id ORDER BY ${status === "open" ? "n DESC, first" : "MAX(r.handled_at) DESC"} LIMIT 100`)
       .all<{ kind: string; target_id: string; n: number; reasons: string; first: number; status: string; handler: string | null; text: string | null; server: string; author: string | null; author_banned: number | null }>();
-    const counts = await env.DB.prepare("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open'").first<{ n: number }>();
+    const counts = await env.DB.prepare("SELECT COUNT(DISTINCT kind || target_id) AS n FROM reports WHERE status = 'open' AND kind != 'dm'").first<{ n: number }>();
     return json({ open: counts?.n ?? 0, reports: results.map((r) => ({ kind: r.kind, id: r.target_id, count: r.n, reasons: (r.reasons ?? "").split(","), at: r.first, status: r.status, handler: r.handler,
       text: r.text, server: r.server, author: r.author, authorBanned: !!r.author_banned })) });
   }
@@ -1225,4 +1241,180 @@ async function support(req: Request, env: Env, user: User | null, path: string, 
     return json({ ok: true }, 201);
   }
   return fail(405, "Method not allowed.");
+}
+
+// ---------- Mutes ----------
+async function mutedFail(env: Env, user: User) {
+  const r = await env.DB.prepare("SELECT muted_until FROM users WHERE id = ?").bind(user.id).first<{ muted_until: number | null }>();
+  if (r?.muted_until && r.muted_until > now()) return fail(403, `You're muted until ${new Date(r.muted_until).toISOString().slice(0, 16).replace("T", " ")} UTC.`);
+  return null;
+}
+
+// ---------- Settings, plans, billing ----------
+async function getSetting<T>(env: Env, key: string): Promise<T | null> {
+  const r = await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first<{ value: string }>();
+  try { return r ? (JSON.parse(r.value) as T) : null; } catch { return null; }
+}
+async function putSetting(env: Env, key: string, value: unknown) {
+  await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at").bind(key, JSON.stringify(value), now()).run();
+}
+type Plan = { price: number; fee: number; domain: boolean; seats: number; servers: number; storage: string };
+const DEFAULT_PLANS: Record<"free" | "pro", Plan> = {
+  free: { price: 0, fee: 5, domain: false, seats: 3, servers: 1, storage: "1 GB" },
+  pro: { price: 29900, fee: 0, domain: true, seats: 10, servers: 5, storage: "10 GB" },
+};
+async function getPlans(env: Env) {
+  const saved = await getSetting<Partial<Record<"free" | "pro", Partial<Plan>>>>(env, "plans");
+  return { free: { ...DEFAULT_PLANS.free, ...saved?.free }, pro: { ...DEFAULT_PLANS.pro, ...saved?.pro } };
+}
+type BankAccount = { bank: string; account: string; iban: string; holder: string };
+const BANKS = ["Khan Bank", "Golomt Bank", "TDB (Trade and Development Bank)", "XacBank", "State Bank", "Capitron Bank", "Bogd Bank", "Arig Bank", "Transport and Development Bank", "M Bank", "National Investment Bank", "Chinggis Khaan Bank"];
+/** Mongolian IBAN: MN + 2 check digits + 4-digit bank code + 12-digit account (20 chars). Empty is allowed. */
+function cleanBank(b: Partial<BankAccount> | null): BankAccount | string {
+  const bank = String(b?.bank ?? "");
+  if (!BANKS.includes(bank)) return "Pick your bank.";
+  const account = String(b?.account ?? "").replace(/[\s-]/g, "");
+  if (!/^\d{6,20}$/.test(account)) return "Account number should be 6–20 digits.";
+  const iban = String(b?.iban ?? "").replace(/\s/g, "").toUpperCase();
+  if (iban && !/^MN\d{18}$/.test(iban)) return "IBAN looks like MN + 18 digits (e.g. MN12 0005 00 5012345678).";
+  const holder = String(b?.holder ?? "").trim().slice(0, 60);
+  if (holder.length < 2) return "Add the account holder's name.";
+  return { bank, account, iban, holder };
+}
+const invoiceOut = (i: { id: string; number: number; item: string; months: number; amount: number; method: string; status: string; created_at: number; paid_at: number | null }) =>
+  ({ id: i.id, number: `PX-${i.number}`, item: i.item, months: i.months, amount: i.amount, method: i.method, status: i.status, createdAt: i.created_at, paidAt: i.paid_at });
+
+async function billing(req: Request, env: Env, user: User | null, path: string, method: string): Promise<Response> {
+  if (!user) return fail(401, "Sign in first.");
+  if (path === "/billing" && method === "GET") {
+    const u = await env.DB.prepare("SELECT plan, plan_until FROM users WHERE id = ?").bind(user.id).first<{ plan: string; plan_until: number | null }>();
+    const pro = u?.plan === "pro" && (!u.plan_until || u.plan_until > now());
+    const [{ results: invoices }, payout, servers, seats, playmnBank] = await Promise.all([
+      env.DB.prepare("SELECT * FROM invoices WHERE user_id = ? ORDER BY created_at DESC LIMIT 24").bind(user.id).all<Parameters<typeof invoiceOut>[0]>(),
+      env.DB.prepare("SELECT bank, account, iban, holder FROM payout_accounts WHERE user_id = ?").bind(user.id).first<BankAccount>(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM servers WHERE owner_id = ?").bind(user.id).first<{ n: number }>(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM team_members WHERE owner_id = ?").bind(user.id).first<{ n: number }>(),
+      getSetting<BankAccount>(env, "playmn_bank"),
+    ]);
+    return json({ plan: pro ? "pro" : "free", planUntil: pro ? u!.plan_until : null, plans: await getPlans(env), invoices: invoices.map(invoiceOut), payout, banks: BANKS,
+      usage: { servers: servers?.n ?? 0, seats: (seats?.n ?? 0) + 1 }, payTo: playmnBank });
+  }
+  if (path === "/billing/upgrade" && method === "POST") {
+    const b = await body<{ months?: number }>(req);
+    const months = [1, 3, 12].includes(Number(b?.months)) ? Number(b!.months) : 1;
+    const pending = await env.DB.prepare("SELECT id FROM invoices WHERE user_id = ? AND status = 'pending'").bind(user.id).first();
+    if (pending) return fail(400, "You already have an invoice waiting. Pay or cancel it first.");
+    const plans = await getPlans(env);
+    const amount = plans.pro.price * months;
+    if (amount <= 0) return fail(400, "Pro isn't priced yet. Try again later.");
+    const last = await env.DB.prepare("SELECT MAX(number) AS n FROM invoices").first<{ n: number | null }>();
+    const inv = { id: id(), number: Math.max(1000, last?.n ?? 1000) + 1 };
+    await env.DB.prepare("INSERT INTO invoices (id, number, user_id, item, months, amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(inv.id, inv.number, user.id, `Pro plan · ${months} month${months > 1 ? "s" : ""}`, months, amount, now()).run();
+    return json({ id: inv.id, number: `PX-${inv.number}` }, 201);
+  }
+  const cancel = path.match(/^\/billing\/invoices\/([\w-]+)\/cancel$/);
+  if (cancel && method === "POST") {
+    await env.DB.prepare("UPDATE invoices SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'pending'").bind(cancel[1], user.id).run();
+    return json({ ok: true });
+  }
+  if (path === "/billing/payout" && method === "PUT") {
+    const acct = cleanBank(await body<Partial<BankAccount>>(req));
+    if (typeof acct === "string") return fail(400, acct);
+    await env.DB.prepare("INSERT INTO payout_accounts (user_id, bank, account, iban, holder, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET bank = excluded.bank, account = excluded.account, iban = excluded.iban, holder = excluded.holder, updated_at = excluded.updated_at")
+      .bind(user.id, acct.bank, acct.account, acct.iban, acct.holder, now()).run();
+    return json({ payout: acct });
+  }
+  if (path === "/billing/payout" && method === "DELETE") {
+    await env.DB.prepare("DELETE FROM payout_accounts WHERE user_id = ?").bind(user.id).run();
+    return json({ ok: true });
+  }
+  return fail(404, "Not found.");
+}
+
+// Admin: payments, plans & settings, chat reports. Called from admin() after the is_admin check.
+async function adminMore(req: Request, env: Env, user: User, path: string, method: string): Promise<Response> {
+  if (path === "/admin/payments" && method === "GET") {
+    const month = new Date(); month.setUTCDate(1); month.setUTCHours(0, 0, 0, 0);
+    const [{ results }, pro, newPro, revenue, pending, { results: payouts }] = await Promise.all([
+      env.DB.prepare("SELECT i.*, u.name AS owner FROM invoices i JOIN users u ON u.id = i.user_id ORDER BY i.status = 'pending' DESC, i.created_at DESC LIMIT 200").all<Parameters<typeof invoiceOut>[0] & { owner: string }>(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE plan = 'pro' AND (plan_until IS NULL OR plan_until > ?)").bind(now()).first<{ n: number }>(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM invoices WHERE status = 'paid' AND paid_at >= ?").bind(month.getTime()).first<{ n: number }>(),
+      env.DB.prepare("SELECT COALESCE(SUM(amount), 0) AS n FROM invoices WHERE status = 'paid' AND paid_at >= ?").bind(month.getTime()).first<{ n: number }>(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM invoices WHERE status = 'pending'").first<{ n: number }>(),
+      env.DB.prepare("SELECT u.name AS owner, p.bank, p.account, p.iban, p.holder, p.updated_at FROM payout_accounts p JOIN users u ON u.id = p.user_id ORDER BY p.updated_at DESC LIMIT 200").all(),
+    ]);
+    return json({ stats: { pro: pro?.n ?? 0, newPaid: newPro?.n ?? 0, revenue: revenue?.n ?? 0, pending: pending?.n ?? 0 }, invoices: results.map((i) => ({ ...invoiceOut(i), owner: i.owner })), payouts });
+  }
+  const inv = path.match(/^\/admin\/payments\/([\w-]+)$/);
+  if (inv && method === "PATCH") {
+    const b = await body<{ status?: string }>(req);
+    const i = await env.DB.prepare("SELECT * FROM invoices WHERE id = ?").bind(inv[1]).first<{ id: string; user_id: string; months: number; status: string; number: number }>();
+    if (!i) return fail(404, "Invoice not found.");
+    if (b?.status === "paid" && i.status === "pending") {
+      // Extend Pro from whichever is later: now or the current end.
+      const u = await env.DB.prepare("SELECT plan, plan_until FROM users WHERE id = ?").bind(i.user_id).first<{ plan: string; plan_until: number | null }>();
+      const from = u?.plan === "pro" && u.plan_until && u.plan_until > now() ? u.plan_until : now();
+      const until = from + i.months * 30 * 864e5;
+      await env.DB.batch([
+        env.DB.prepare("UPDATE invoices SET status = 'paid', paid_at = ?, handled_by = ? WHERE id = ?").bind(now(), user.id, i.id),
+        env.DB.prepare("UPDATE users SET plan = 'pro', plan_until = ? WHERE id = ?").bind(until, i.user_id),
+      ]);
+      await notify(env, i.user_id, user.id, { category: "Servers", title: `Payment received for #PX-${i.number}`, detail: `Pro is on until ${new Date(until).toISOString().slice(0, 10)}.`, link: "/owner/billing" });
+      return json({ ok: true });
+    }
+    if (b?.status === "cancelled" && i.status === "pending") {
+      await env.DB.prepare("UPDATE invoices SET status = 'cancelled', handled_by = ? WHERE id = ?").bind(user.id, i.id).run();
+      return json({ ok: true });
+    }
+    return fail(400, "Only waiting invoices can be changed.");
+  }
+  if (path === "/admin/settings" && method === "GET") {
+    return json({ plans: await getPlans(env), bank: await getSetting(env, "playmn_bank"), announcement: await getSetting(env, "announcement"), banks: BANKS });
+  }
+  if (path === "/admin/settings" && method === "PUT") {
+    const b = await body<{ plans?: Record<string, Partial<Plan>>; bank?: Partial<BankAccount> | null; announcement?: { text?: string; on?: boolean } }>(req);
+    if (b?.plans) {
+      const clean = (p: Partial<Plan> | undefined, d: Plan): Plan => ({
+        price: Math.max(0, Math.min(10_000_000, Math.round(Number(p?.price ?? d.price)) || 0)), fee: Math.max(0, Math.min(50, Number(p?.fee ?? d.fee) || 0)),
+        domain: !!(p?.domain ?? d.domain), seats: Math.max(1, Math.min(500, Math.round(Number(p?.seats ?? d.seats)) || 1)),
+        servers: Math.max(1, Math.min(100, Math.round(Number(p?.servers ?? d.servers)) || 1)), storage: String(p?.storage ?? d.storage).slice(0, 20),
+      });
+      await putSetting(env, "plans", { free: clean(b.plans.free, DEFAULT_PLANS.free), pro: clean(b.plans.pro, DEFAULT_PLANS.pro) });
+    }
+    if (b?.bank !== undefined) {
+      if (b.bank === null) await env.DB.prepare("DELETE FROM settings WHERE key = 'playmn_bank'").run();
+      else { const acct = cleanBank(b.bank); if (typeof acct === "string") return fail(400, acct); await putSetting(env, "playmn_bank", acct); }
+    }
+    if (b?.announcement) await putSetting(env, "announcement", { text: String(b.announcement.text ?? "").trim().slice(0, 140), on: !!b.announcement.on, at: now() });
+    return json({ ok: true });
+  }
+  if (path === "/admin/chat" && method === "GET") {
+    const { results } = await env.DB.prepare(`SELECT r.target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT r.reason) AS reasons, MIN(r.created_at) AS first,
+        m.text, m.thread_id, m.created_at AS at, s.id AS sender_id, s.name AS sender, s.muted_until, s.banned_at
+      FROM reports r JOIN dm_messages m ON m.id = r.target_id JOIN users s ON s.id = m.from_user
+      WHERE r.kind = 'dm' AND r.status = 'open' GROUP BY r.target_id ORDER BY n DESC, first LIMIT 100`)
+      .all<{ target_id: string; n: number; reasons: string; first: number; text: string; thread_id: string; at: number; sender_id: string; sender: string; muted_until: number | null; banned_at: number | null }>();
+    // Staff see the reported message and only the lines right around it.
+    const items = await Promise.all(results.map(async (r) => {
+      const ctx = await env.DB.prepare(`SELECT * FROM (SELECT m.id, m.text, m.created_at AS at, u.name FROM dm_messages m JOIN users u ON u.id = m.from_user WHERE m.thread_id = ? AND m.created_at <= ? ORDER BY m.created_at DESC LIMIT 4)
+        UNION ALL SELECT * FROM (SELECT m.id, m.text, m.created_at AS at, u.name FROM dm_messages m JOIN users u ON u.id = m.from_user WHERE m.thread_id = ? AND m.created_at > ? ORDER BY m.created_at LIMIT 2) ORDER BY at`)
+        .bind(r.thread_id, r.at, r.thread_id, r.at).all<{ id: string; text: string; at: number; name: string }>();
+      return { id: r.target_id, count: r.n, reasons: r.reasons.split(","), at: r.at, text: r.text, sender: r.sender, senderId: r.sender_id,
+        muted: !!r.muted_until && r.muted_until > now(), banned: !!r.banned_at, context: ctx.results.map((c) => ({ ...c, reported: c.id === r.target_id })) };
+    }));
+    return json({ reports: items });
+  }
+  if (path === "/admin/chat/resolve" && method === "POST") {
+    const b = await body<{ id?: string; action?: string }>(req);
+    const m = await env.DB.prepare("SELECT from_user FROM dm_messages WHERE id = ?").bind(b?.id ?? "").first<{ from_user: string }>();
+    if (!m || !["dismiss", "mute", "remove"].includes(b?.action ?? "")) return fail(400, "Bad request.");
+    const stmts = [env.DB.prepare("UPDATE reports SET status = ?, handled_by = ?, handled_at = ? WHERE kind = 'dm' AND target_id = ? AND status = 'open'")
+      .bind(b!.action === "dismiss" ? "dismissed" : "removed", user.id, now(), b!.id)];
+    if (b!.action === "mute") stmts.push(env.DB.prepare("UPDATE users SET muted_until = ? WHERE id = ?").bind(now() + 864e5, m.from_user));
+    if (b!.action !== "dismiss") stmts.push(env.DB.prepare("UPDATE dm_messages SET text = '[removed by Playmn]' WHERE id = ?").bind(b!.id));
+    await env.DB.batch(stmts);
+    return json({ ok: true });
+  }
+  return fail(404, "Not found.");
 }

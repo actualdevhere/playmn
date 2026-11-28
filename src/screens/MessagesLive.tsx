@@ -1,6 +1,7 @@
 // Real direct messages (signed in), in the design's Messages styles. Checks for new messages every few seconds.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { ReportButton } from "../components/report-button";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
 
@@ -118,6 +119,7 @@ export default function MessagesLive() {
                   {(i === 0 || dayLabel(messages[i - 1].at) !== dayLabel(m.at)) && <div style={{textAlign: "center", fontSize: "12px", color: "#8E8E96", margin: "4px 0 12px"}}>{dayLabel(m.at)}</div>}
                   <div style={{display: "flex", flexDirection: "column", alignItems: m.mine ? "flex-end" : "flex-start", gap: "3px"}}>
                     <div title={time(m.at)} style={{maxWidth: "70%", padding: "10px 14px", borderRadius: "16px", ...(m.mine ? {borderBottomRightRadius: "4px", background: "#4F5BEA", color: "#FFF"} : {borderBottomLeftRadius: "4px", background: "#222226", color: "#EDEDEF"}), fontSize: "14px", lineHeight: "1.45", whiteSpace: "pre-wrap", overflowWrap: "anywhere", opacity: m.id.startsWith("tmp-") ? 0.6 : 1}}>{m.text}</div>
+                    {!m.mine && !m.id.startsWith("tmp-") && <span className="dm-report"><ReportButton kind="dm" id={m.id} style={{fontSize: "11px"}} /></span>}
                     {m === lastMine && <span style={{fontSize: "11px", color: "#8E8E96"}}>{m.id.startsWith("tmp-") ? "Sending…" : otherReadAt >= m.at ? `Seen · ${time(otherReadAt)}` : `Sent · ${time(m.at)}`}</span>}
                   </div>
                 </div>

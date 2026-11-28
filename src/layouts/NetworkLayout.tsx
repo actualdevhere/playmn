@@ -157,8 +157,25 @@ export default function NetworkLayout({ children }: { children?: ReactNode }) {
         <div className="pm-frame" style={{maxWidth: "1240px", margin: "0 auto", padding: "0 40px"}}><NetworkHeader /></div>
       </div>
       <div className="pm-frame" style={{maxWidth: "1240px", margin: "0 auto", padding: "0 40px 64px"}}>
+        <Announcement />
         <div key={pathname === "/composer" ? "/feed" : pathname} className="page-enter">{children ?? <Outlet />}</div>
       </div>
+    </div>
+  );
+}
+
+/** Network-wide banner set in Admin → Plans & settings. Closing it hides that message for this browser. */
+function Announcement() {
+  const [a, setA] = useState<{ text: string; at: number } | null>(null);
+  const [closed, setClosed] = useState(() => { try { return localStorage.getItem("pm:announce-closed") ?? ""; } catch { return ""; } });
+  useEffect(() => { fetch("/api/announcement").then((r) => r.json()).then((d) => setA(d.announcement)).catch(() => {}); }, []);
+  if (!a || closed === String(a.at)) return null;
+  const close = () => { setClosed(String(a.at)); try { localStorage.setItem("pm:announce-closed", String(a.at)); } catch { /* private mode */ } };
+  return (
+    <div role="status" style={{marginTop: "12px", padding: "12px 16px", borderRadius: "12px", background: "#4F5BEA22", color: "#C7CBFF", fontSize: "14px", display: "flex", alignItems: "center", gap: "12px"}}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{flex: "none"}}><path d="M3 10v4a1 1 0 0 0 1 1h2l5 4V5L6 9H4a1 1 0 0 0-1 1Zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4Z" /></svg>
+      <span style={{flex: "1"}}>{a.text}</span>
+      <button type="button" aria-label="Close announcement" onClick={close} style={{border: "0", background: "transparent", color: "inherit", cursor: "pointer", fontSize: "18px", lineHeight: "1"}}>×</button>
     </div>
   );
 }
