@@ -1348,13 +1348,18 @@ async function billing(req: Request, env: Env, user: User | null, path: string, 
     }
     if (i.status !== "pending") return fail(400, "This invoice isn't waiting for payment.");
     try {
-      // A fresh intent each time: unpaid ones expire after an hour on wire.mn.
-      const attempt = Math.floor(now() / 600e3);
-      const pi = await wireApi<{ id: string }>(env, "POST", "/v1/payment_intents", { amount: i.amount, currency: "MNT", description: `Playmn ${i.item} · #PX-${i.number}`, metadata: { invoice: i.id, number: `PX-${i.number}` } }, `px-${i.number}-pi-${attempt}`);
-      const back = `${url.origin}/owner/billing?invoice=${i.id}`;
-      const cs = await wireApi<{ url: string }>(env, "POST", "/v1/checkout/sessions", { payment_intent: pi.id, success_url: back, cancel_url: back }, `px-${i.number}-cs-${attempt}`);
+      // Reuse a live intent that is already waiting for the buyer, so reopening the panel shows the same QR.
+      if (i.wire_intent) {
+        const old = await wireApi<WireIntent>(env, "GET", `/v1/payment_intents/${i.wire_intent}`).catch(() => null);
+        if (old?.status === "succeeded") { await settleFromWire(env, old.id); return json({ status: "paid" }); }
+        if (old?.status === "requires_action" && old.next_action) return json({ status: "pending", intent: old.id, nextAction: old.next_action, expiresAt: old.expires_at ?? null });
+      }
+      // Otherwise a fresh intent (unpaid ones expire on wire.mn), confirmed right away so we get the QR and bank links.
+      const attempt = Math.floor(now() / 60e3);
+      const pi = await wireApi<WireIntent>(env, "POST", "/v1/payment_intents", { amount: i.amount, currency: "MNT", description: `Playmn ${i.item} #PX-${i.number}`, metadata: { invoice: i.id, number: `PX-${i.number}` }, expires_at: Math.floor(now() / 1000) + 30 * 60 }, `px-${i.number}-pi-${attempt}`);
       await env.DB.prepare("UPDATE invoices SET wire_intent = ?, method = 'wire' WHERE id = ?").bind(pi.id, i.id).run();
-      return json({ url: cs.url });
+      const conf = await wireApi<WireIntent>(env, "POST", `/v1/payment_intents/${pi.id}/confirm`, { return_url: `${url.origin}/owner/billing?invoice=${i.id}` }, `px-${i.number}-confirm-${pi.id}`);
+      return json({ status: "pending", intent: conf.id, nextAction: conf.next_action, expiresAt: conf.expires_at ?? null });
     } catch (e) {
       return fail(502, `wire.mn: ${(e as Error).message}`);
     }
@@ -1458,6 +1463,7 @@ async function adminMore(req: Request, env: Env, user: User, path: string, metho
 }
 
 // ---------- wire.mn ----------
+type WireIntent = { id: string; status: string; amount: number; currency: string; next_action?: unknown; expires_at?: number };
 type InvoiceRow = { id: string; number: number; user_id: string; item: string; plan: PlanKey; months: number; amount: number; status: string; wire_intent: string | null };
 /** Turns the plan on for a pending invoice. Same plan extends from its current end; a different plan starts now. Safe to call twice. */
 async function markInvoicePaid(env: Env, invoiceId: string, handledBy: string | null) {

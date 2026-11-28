@@ -199,3 +199,9 @@ button[style*="background: transparent"][style*="border-radius"]:hover:not([role
 
 /* Links never fall back to browser blue/purple; inline colours still win. */
 a, a:visited { color: inherit; text-decoration: none; }
+
+/* Payment panel: loading spinner and "waiting" pulse */
+@keyframes pm-spin { to { transform: rotate(360deg); } }
+.pm-spin { display: inline-block; animation: pm-spin .8s linear infinite; }
+@keyframes pm-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
+.pm-pulse { display: inline-block; animation: pm-pulse 1.4s ease-in-out infinite; }

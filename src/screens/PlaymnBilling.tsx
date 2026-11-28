@@ -1,6 +1,7 @@
 // Owner billing: plan, Pro upgrade by bank transfer (wire.mn later), payout bank account, invoices. Design's Billing styles.
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Navigate, useSearchParams } from "react-router-dom";
+import { WirePay } from "../components/wire-pay";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
 import { loginPath, useSession } from "../lib/session";
@@ -36,7 +37,8 @@ export default function PlaymnBilling() {
   const [months, setMonths] = useState(1);
   const [want, setWant] = useState<"plus" | "pro">("pro");
   const [params, setParams] = useSearchParams();
-  const [paying, setPaying] = useState(false);
+  const [method, setMethod] = useState<"wire" | "transfer">("wire");
+  const [copied, setCopied] = useState("");
   const [bank, setBank] = useState<Bank>({ bank: "", account: "", iban: "", holder: "" });
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok: boolean; where: string } | null>(null);
@@ -55,7 +57,6 @@ export default function PlaymnBilling() {
 
   const plan = b.plans[b.plan];
   const pending = b.invoices.find((i) => i.status === "pending");
-  const payOnline = (i: Invoice) => { setPaying(true); setMsg(null); api<{ url: string }>(`/billing/invoices/${i.id}/wire`, { method: "POST" }).then((r) => { window.location.href = r.url; }).catch((e: Error) => { setPaying(false); setMsg({ text: e.message, ok: false, where: "plan" }); }); };
   const upgrade = () => { setMsg(null); api("/billing/upgrade", { body: { months, plan: want } }).then(load).catch((e: Error) => setMsg({ text: e.message, ok: false, where: "plan" })); };
   const cancel = (i: Invoice) => { if (confirm(`Cancel invoice #${i.number}?`)) api(`/billing/invoices/${i.id}/cancel`, { method: "POST" }).then(load).catch(() => {}); };
   const saveBank = () => { setMsg(null); api<{ payout: Bank }>("/billing/payout", { method: "PUT", body: bank }).then(() => { setEditing(false); setMsg({ text: "Payout account saved.", ok: true, where: "bank" }); load(); }).catch((e: Error) => setMsg({ text: e.message, ok: false, where: "bank" })); };
@@ -67,48 +68,58 @@ export default function PlaymnBilling() {
       <div style={{display: "flex", alignItems: "center", gap: "12px"}}><div style={{flex: "1", fontSize: "26px", fontWeight: "700", letterSpacing: "-0.02em"}}>{"Billing"}</div><img src={me.src} alt="" width="36" height="36" style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...me.style}} /></div>
       <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 360px", gap: "16px", alignItems: "start"}}>
         <div style={{display: "flex", flexDirection: "column", gap: "16px", minWidth: "0"}}>
-          <div style={{...card, display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap"}}>
+          <div style={{...card, display: "flex", alignItems: "center", gap: "16px", flexWrap: "wrap", background: b.plan === "free" ? "#121214" : "linear-gradient(135deg, #1B1E3A, #121214 60%)"}}>
             <div style={{flex: "1", minWidth: "200px"}}>
               <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Current plan"}</div>
-              <div style={{marginTop: "6px", fontSize: "28px", fontWeight: "800"}}>{NAME[b.plan]}</div>
-              <div style={{marginTop: "4px", fontSize: "14px", color: "#8E8E96"}}>{b.plan !== "free" ? `${mnt(b.plans[b.plan].price)} / month · active until ${day(b.planUntil!)}` : `${plan.fee}% fee on store sales · ${plan.servers} server${plan.servers > 1 ? "s" : ""} · ${plan.seats} staff seats`}</div>
+              <div style={{marginTop: "6px", display: "flex", alignItems: "center", gap: "10px"}}><span style={{fontSize: "28px", fontWeight: "800"}}>{NAME[b.plan]}</span>{b.plan !== "free" && <span style={pill("#4ADE80")}>{"Active"}</span>}</div>
+              <div style={{marginTop: "4px", fontSize: "14px", color: "#8E8E96"}}>{b.plan !== "free" ? `Renews by hand · active until ${day(b.planUntil!)}` : `${plan.fee}% fee on store sales · ${plan.servers} server${plan.servers > 1 ? "s" : ""} · ${plan.seats} staff seats`}</div>
             </div>
-            {!pending && <div style={{display: "flex", gap: "8px", alignItems: "center"}}>
-              <select aria-label="Plan" value={want} onChange={(e) => setWant(e.target.value as "plus" | "pro")} style={{...field, width: "auto"}}>{(b.plan === "pro" ? ["pro"] as const : ["plus", "pro"] as const).map((k) => <option key={k} value={k}>{NAME[k]}</option>)}</select>
-              <select aria-label="Months" value={months} onChange={(e) => setMonths(Number(e.target.value))} style={{...field, width: "auto"}}>{[1, 3, 12].map((m) => <option key={m} value={m}>{`${m} month${m > 1 ? "s" : ""} · ${mnt(b.plans[want].price * m)}`}</option>)}</select>
-              <button type="button" onClick={upgrade} style={primary}>{b.plan === want ? `Extend ${NAME[want]}` : `Get ${NAME[want]}`}</button>
-            </div>}
+            {b.plan !== "free" && b.planUntil && <div style={{textAlign: "right"}}><div style={{fontSize: "28px", fontWeight: "800"}}>{Math.max(0, Math.ceil((b.planUntil - Date.now()) / 864e5))}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{"days left"}</div></div>}
           </div>
           {msg?.where === "plan" && <div role="alert" style={{fontSize: "13px", color: msg.ok ? "#4ADE80" : "#FF8A5B"}}>{msg.text}</div>}
-          {pending && (
-            <div style={{...card, boxShadow: "inset 0 0 0 1px #FBBF2466", display: "flex", flexDirection: "column", gap: "14px"}}>
-              <div style={{display: "flex", alignItems: "center", gap: "10px"}}><span style={pill("#FBBF24")}>{"Waiting for payment"}</span><span style={{flex: "1", fontSize: "14px", color: "#8E8E96"}}>{`#${pending.number} · ${pending.item}`}</span><button type="button" onClick={() => cancel(pending)} style={{...btn, height: "32px", padding: "0 12px", fontSize: "13px"}}>{"Cancel"}</button></div>
-              {b.wire && <>
-                <button type="button" disabled={paying} onClick={() => payOnline(pending)} style={{...primary, alignSelf: "flex-start", height: "48px", fontSize: "15px", opacity: paying ? 0.6 : 1}}>{paying ? "Opening wire.mn…" : `Pay ${mnt(pending.amount)} online · QPay / bank app`}</button>
-                <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Secure checkout by wire.mn: scan the QR or open your bank app. Your plan turns on as soon as it's paid."}</div>
-                {b.payTo && <div style={{fontSize: "13px", color: "#8E8E96", paddingTop: "8px", borderTop: "1px solid #222226"}}>{"Or pay by bank transfer:"}</div>}
-              </>}
-              {b.payTo ? <>
-                {!b.wire && <div style={{fontSize: "15px", fontWeight: "600"}}>{`Send ${mnt(pending.amount)} by bank transfer`}</div>}
-                <div className="form-2" style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px 16px"}}>
-                  {([["Bank", b.payTo.bank], ["Account holder", b.payTo.holder], ["Account number", b.payTo.account], ["IBAN", b.payTo.iban || "—"], ["Amount", mnt(pending.amount)], ["Reference (write this in the transfer note)", pending.number]] as const).map(([k, v]) => (
-                    <div key={k} style={{padding: "4px 0 4px 12px", boxShadow: "inset 1px 0 0 #222226"}}><div style={{fontSize: "12px", color: "#8E8E96"}}>{k}</div>
-                      <button type="button" title="Copy" onClick={() => copy(String(v))} style={{marginTop: "4px", padding: "0", border: "0", background: "transparent", color: k.startsWith("Reference") ? "#93C5FD" : "#EDEDEF", fontSize: "15px", fontWeight: "600", cursor: "copy", fontFamily: k === "Account number" || k === "IBAN" || k.startsWith("Reference") ? "'JetBrains Mono', ui-monospace, monospace" : "inherit", textAlign: "left"}}>{v}</button></div>))}
+          {pending ? (
+            <div className="page-enter" style={{...card, display: "flex", flexDirection: "column", gap: "18px"}}>
+              <div style={{display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap"}}>
+                <div style={{flex: "1", minWidth: "180px"}}><div style={{fontSize: "18px", fontWeight: "700"}}>{`Pay for ${pending.item}`}</div><div style={{fontSize: "13px", color: "#8E8E96", marginTop: "2px"}}>{`Invoice #${pending.number}`}</div></div>
+                <button type="button" onClick={() => cancel(pending)} style={{...btn, height: "32px", padding: "0 12px", fontSize: "13px"}}>{"Cancel"}</button>
+              </div>
+              {b.wire && b.payTo && (
+                <div role="tablist" style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "10px", background: "#0A0A0B", alignSelf: "flex-start"}}>
+                  {([["wire", "QPay / bank app"], ["transfer", "Bank transfer"]] as const).map(([k, t]) => (
+                    <button key={k} type="button" role="tab" aria-selected={method === k} onClick={() => setMethod(k)} style={{height: "34px", padding: "0 14px", borderRadius: "8px", fontSize: "14px", border: "0", cursor: "pointer", fontFamily: "inherit", background: method === k ? "#222226" : "transparent", color: method === k ? "#EDEDEF" : "#8E8E96"}}>{t}</button>))}
                 </div>
-                <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Transfers turn the plan on when the Playmn team confirms them, usually within a few hours. You'll get a notification."}</div>
-              </> : !b.wire && <div style={{fontSize: "14px", color: "#8E8E96"}}>{"Payment details are being set up. The Playmn team will message you, or open a ticket in Support."}</div>}
+              )}
+              {b.wire && (method === "wire" || !b.payTo) ? <WirePay key={pending.id} invoiceId={pending.id} amount={pending.amount} onPaid={load} />
+                : b.payTo ? <>
+                  <div className="form-2" style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px 16px"}}>
+                    {([["Bank", b.payTo.bank], ["Account holder", b.payTo.holder], ["Account number", b.payTo.account], ["IBAN", b.payTo.iban || "—"], ["Amount", mnt(pending.amount)], ["Reference (write this in the transfer note)", pending.number]] as const).map(([k, v]) => (
+                      <div key={k} style={{padding: "4px 0 4px 12px", boxShadow: "inset 1px 0 0 #222226"}}><div style={{fontSize: "12px", color: "#8E8E96"}}>{k}</div>
+                        <button type="button" title="Copy" onClick={() => { copy(String(v)); setCopied(k); setTimeout(() => setCopied(""), 1200); }} style={{marginTop: "4px", padding: "0", border: "0", background: "transparent", color: copied === k ? "#4ADE80" : k.startsWith("Reference") ? "#93C5FD" : "#EDEDEF", fontSize: "15px", fontWeight: "600", cursor: "copy", fontFamily: k === "Account number" || k === "IBAN" || k.startsWith("Reference") ? "'JetBrains Mono', ui-monospace, monospace" : "inherit", textAlign: "left"}}>{copied === k ? "Copied" : v}</button></div>))}
+                  </div>
+                  <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Transfers turn the plan on when the Playmn team confirms them, usually within a few hours. You'll get a notification."}</div>
+                </> : <div style={{fontSize: "14px", color: "#8E8E96"}}>{"Payment details are being set up. Open a ticket in Support and the Playmn team will help."}</div>}
+            </div>
+          ) : (
+            <div style={{...card, display: "flex", flexDirection: "column", gap: "18px"}}>
+              <div><div style={{fontSize: "18px", fontWeight: "700"}}>{b.plan === "free" ? "Upgrade your plan" : "Extend or upgrade"}</div><div style={{fontSize: "13px", color: "#8E8E96", marginTop: "2px"}}>{"Pick a plan and how long. Pay with QPay, any bank app or a transfer."}</div></div>
+              <div className="form-3" style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px"}}>
+                {(["free", "plus", "pro"] as const).map((k) => { const p = b.plans[k]; const sel = want === k; const can = k !== "free" && !(b.plan === "pro" && k === "plus"); return (
+                  <button key={k} type="button" disabled={!can} aria-pressed={sel} onClick={() => can && setWant(k as "plus" | "pro")} style={{padding: "18px", borderRadius: "14px", border: "0", textAlign: "left", fontFamily: "inherit", color: "#EDEDEF", cursor: can ? "pointer" : "default",
+                    background: sel ? "#1B1E3A" : "#0A0A0B", boxShadow: `inset 0 0 0 ${sel ? 2 : 1}px ${sel ? "#4F5BEA" : "#2A2A2F"}`, opacity: can || b.plan === k ? 1 : 0.55, display: "flex", flexDirection: "column", gap: "8px", transition: "box-shadow .15s, background .15s"}}>
+                    <div style={{display: "flex", alignItems: "center", gap: "8px"}}><span style={{fontSize: "17px", fontWeight: "700"}}>{NAME[k]}</span>{k === "pro" && <span style={pill("#4F5BEA")}>{"Best"}</span>}{b.plan === k && <span style={pill("#4ADE80")}>{"Yours"}</span>}</div>
+                    <div><span style={{fontSize: "24px", fontWeight: "800"}}>{p.price ? mnt(p.price) : "₮0"}</span><span style={{fontSize: "13px", color: "#8E8E96"}}>{" / month"}</span></div>
+                    <div style={{display: "flex", flexDirection: "column", gap: "5px", marginTop: "4px"}}>{[`${p.fee}% store fee`, `${p.servers} server${p.servers > 1 ? "s" : ""}`, `${p.seats} staff seats`, `${p.storage} storage`, p.domain ? "Custom domain" : "playmn.app address"].map((f) => <span key={f} style={{fontSize: "13px", color: "#C9C9D1", display: "flex", gap: "6px"}}><span style={{color: "#4ADE80"}}>{"✓"}</span>{f}</span>)}</div>
+                  </button>); })}
+              </div>
+              <div style={{display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap", paddingTop: "16px", borderTop: "1px solid #19191C"}}>
+                <div role="radiogroup" aria-label="Length" style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "10px", background: "#0A0A0B"}}>
+                  {[1, 3, 12].map((m) => <button key={m} type="button" role="radio" aria-checked={months === m} onClick={() => setMonths(m)} style={{height: "34px", padding: "0 14px", borderRadius: "8px", fontSize: "14px", border: "0", cursor: "pointer", fontFamily: "inherit", background: months === m ? "#222226" : "transparent", color: months === m ? "#EDEDEF" : "#8E8E96"}}>{m === 12 ? "1 year" : `${m} month${m > 1 ? "s" : ""}`}</button>)}
+                </div>
+                <span style={{flex: "1", minWidth: "120px", fontSize: "14px", color: "#8E8E96"}}>{"Total "}<b style={{color: "#EDEDEF", fontSize: "18px"}}>{mnt(b.plans[want].price * months)}</b></span>
+                <button type="button" onClick={upgrade} style={{...primary, height: "48px", fontSize: "15px"}}>{b.plan === want ? `Extend ${NAME[want]}` : `Continue with ${NAME[want]}`}</button>
+              </div>
             </div>
           )}
-          <div style={{...card, display: "flex", flexDirection: "column", gap: "16px"}}>
-            <div style={{fontSize: "16px", fontWeight: "600"}}>{"Compare plans"}</div>
-            <div className="form-3" style={{display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "12px"}}>
-              {(["free", "plus", "pro"] as const).map((k) => { const p = b.plans[k]; const on = b.plan === k; return (
-                <div key={k} style={{padding: "18px", borderRadius: "12px", background: on ? "#222226" : "#0A0A0B", boxShadow: `inset 0 0 0 1px ${on ? "#4F5BEA" : "#2A2A2F"}`, display: "flex", flexDirection: "column", gap: "8px"}}>
-                  <div style={{display: "flex", alignItems: "baseline", gap: "8px"}}><span style={{fontSize: "18px", fontWeight: "700"}}>{NAME[k]}</span><span style={{flex: "1"}} /><span style={{fontSize: "15px", fontWeight: "600"}}>{p.price ? `${mnt(p.price)}/mo` : "₮0"}</span></div>
-                  {[`${p.fee}% fee on store sales`, `${p.servers} server${p.servers > 1 ? "s" : ""}`, `${p.seats} staff seats`, `${p.storage} storage`, p.domain ? "Custom domain" : "playmn.app address"].map((f) => <span key={f} style={{fontSize: "13px", color: "#C9C9D1"}}>{`✓ ${f}`}</span>)}
-                </div>); })}
-            </div>
-          </div>
           <div style={{borderRadius: "16px", background: "#121214", overflowX: "auto"}}>
             <div style={{minWidth: "520px"}}>
               <div style={{height: "44px", padding: "0 20px", display: "grid", gridTemplateColumns: "1fr 1.4fr 1fr 1fr 0.8fr", alignItems: "center", fontSize: "12px", color: "#8E8E96"}}><span>{"Invoice"}</span><span>{"Item"}</span><span>{"Date"}</span><span>{"Amount"}</span><span>{"Status"}</span></div>
