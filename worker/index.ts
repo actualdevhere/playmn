@@ -412,6 +412,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (!m) return fail(404, "No banner.");
     return new Response(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { headers: { "content-type": m[1], "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" } });
   }
+  const mi = path.match(/^\/site\/([a-z0-9-]{1,30})\/modes\/([\w-]{1,40})\.jpg$/);
+  if (mi && method === "GET") {
+    const r = await env.DB.prepare("SELECT i.data FROM mode_images i JOIN servers s ON s.id = i.server_id WHERE s.slug = ? AND i.mode_id = ? AND s.suspended_at IS NULL").bind(mi[1], mi[2]).first<{ data: string }>();
+    const m = r?.data.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    if (!m) return fail(404, "No picture.");
+    return new Response(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { headers: { "content-type": m[1], "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" } });
+  }
   const site = path.match(/^\/site\/([a-z0-9-]{1,30})$/);
   if (site && method === "GET") return siteData(env, site[1]);
   const sc = path.match(/^\/servers\/([a-z0-9-]{1,30})\/chat$/);
@@ -516,6 +523,18 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
         return json({ ok: true });
       }
     }
+    const mup = path.match(/^\/owner\/servers\/([\w-]+)\/modes\/([\w-]{1,40})\/image$/);
+    if (mup && method === "PUT") {
+      const srv = await env.DB.prepare("SELECT id, slug FROM servers WHERE id = ? AND owner_id = ?").bind(mup[1], user.id).first<{ id: string; slug: string }>();
+      if (!srv) return fail(404, "Server not found.");
+      const b = await body<{ image?: string }>(req);
+      const img = String(b?.image ?? "");
+      if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) return fail(400, "That isn't an image.");
+      if (img.length > 600_000) return fail(413, "That picture is too big. Try a smaller one (under about 400 KB).");
+      const t = now();
+      await env.DB.prepare("INSERT OR REPLACE INTO mode_images (server_id, mode_id, data, updated_at) VALUES (?, ?, ?, ?)").bind(srv.id, mup[2], img, t).run();
+      return json({ url: `/api/site/${srv.slug}/modes/${mup[2]}.jpg?v=${t}` });
+    }
     const smodes = path.match(/^\/owner\/servers\/([\w-]+)\/modes$/);
     if (smodes) {
       const srv = await env.DB.prepare("SELECT id, modes FROM servers WHERE id = ? AND owner_id = ?").bind(smodes[1], user.id).first<{ id: string; modes: string }>();
@@ -524,6 +543,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
         const b = await body<{ modes?: unknown[] }>(req);
         const modes = (Array.isArray(b?.modes) ? b!.modes : []).slice(0, 12).map(cleanMode).filter((m): m is Mode => !!m);
         await env.DB.prepare("UPDATE servers SET modes = ? WHERE id = ?").bind(JSON.stringify(modes), srv.id).run();
+        // Pictures of modes that were removed (or switched to a built-in picture) go too.
+        const keep = modes.filter((m) => MODE_UPLOAD.test(m.image)).map((m) => m.id);
+        await env.DB.prepare(`DELETE FROM mode_images WHERE server_id = ?${keep.length ? ` AND mode_id NOT IN (${keep.map(() => "?").join(", ")})` : ""}`).bind(srv.id, ...keep).run();
         return json({ modes });
       }
       return json({ modes: parseModes(srv.modes) });
@@ -2462,6 +2484,7 @@ const cleanUrl = (u: unknown, hosts?: RegExp) => { const v = String(u ?? "").tri
 
 type Mode = { id: string; name: string; text: string; version: string; join: string; icon: string; image: string; live: boolean; onSite: boolean };
 const MODE_IMG = /^\/blob\/[0-9a-f]{32}\.(png|jpg)$/;
+const MODE_UPLOAD = /^\/api\/site\/[a-z0-9-]{1,30}\/modes\/[\w-]{1,40}\.jpg\?v=\d+$/;
 function cleanMode(x: unknown): Mode | null {
   const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
   const name = String(o.name ?? "").trim().slice(0, 40);
@@ -2470,7 +2493,7 @@ function cleanMode(x: unknown): Mode | null {
     id: String(o.id ?? crypto.randomUUID()).replace(/[^\w-]/g, "").slice(0, 40) || crypto.randomUUID(), name,
     text: String(o.text ?? "").slice(0, 120), version: String(o.version ?? "").slice(0, 20), join: String(o.join ?? "").slice(0, 80),
     icon: MODE_IMG.test(String(o.icon)) ? String(o.icon) : "/blob/1bad8c8ff0952b934f4d1310c0375b89.png",
-    image: MODE_IMG.test(String(o.image)) ? String(o.image) : "/blob/4c3ab044d482a0e3b14c803ef4918413.jpg",
+    image: MODE_IMG.test(String(o.image)) || MODE_UPLOAD.test(String(o.image)) ? String(o.image) : "/blob/4c3ab044d482a0e3b14c803ef4918413.jpg",
     live: o.live !== false, onSite: o.onSite !== false,
   };
 }

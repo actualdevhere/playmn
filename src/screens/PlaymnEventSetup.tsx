@@ -83,7 +83,7 @@ export default function PlaymnEventSetup() {
   return (
     <main style={{flex: "1", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
       <div style={{display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap"}}>
-        <div style={{flex: "1", fontSize: "26px", fontWeight: "700", letterSpacing: "-0.02em", minWidth: "200px"}}>{`Events · ${server?.name ?? ""}`}</div>
+        <div style={{flex: "1", fontSize: "26px", fontWeight: "700", letterSpacing: "-0.02em", minWidth: "200px"}}>{servers && servers.length > 1 && server ? `Events · ${server.name}` : "Events"}</div>
         <button type="button" onClick={() => save(false)} style={btn}>{"Save draft"}</button>
         <button type="button" onClick={() => save(true)} style={primary}>{editingPublished ? "Save changes" : "Publish event"}</button>
       </div>

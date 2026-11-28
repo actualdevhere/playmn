@@ -26,7 +26,7 @@ export default function PlaymnNetSettings() {
   const s = d?.settings;
   return (
     <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
-      <OwnerHeader title={`Network${server ? ` · ${server.name}` : ""}`} servers={servers} sid={sid} setSid={setSid} extra={saved && <span role="status" style={{fontSize: "13px", color: "#4ADE80"}}>Saved</span>} />
+      <OwnerHeader title={`Network${server && (servers?.length ?? 0) > 1 ? ` · ${server.name}` : ""}`} servers={servers} sid={sid} setSid={setSid} extra={saved && <span role="status" style={{fontSize: "13px", color: "#4ADE80"}}>Saved</span>} />
       {servers && servers.length === 0 ? <NoServer what="choose how it joins the Playmn network" /> : s && d && (
       <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 320px", gap: "40px", alignItems: "start"}}>
         <div style={{minWidth: "0"}}>

@@ -9,7 +9,7 @@ type Brand = { tagline: string; discord: string; website: string; bedrockPort: n
 type Data = { brand: Brand; banner: string; presets: string[]; accent: string; logo: string | null; description: string; address: string; slug: string };
 
 /** Reads an image file, scales it down to fit maxW×maxH and returns a JPEG/PNG data URL. */
-function readImage(file: File, maxW: number, maxH: number, png = false): Promise<string> {
+export function readImage(file: File, maxW: number, maxH: number, png = false): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => {

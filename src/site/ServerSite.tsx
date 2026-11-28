@@ -7,7 +7,7 @@ import { setServerScope } from "../data/owner";
 import { SERVER_PAGES, rememberAdminSlug, serverPage } from "./server-pages";
 import { api } from "../lib/api";
 import StorePage from "../screens/StorePage";
-import { BrandingEditor } from "../screens/OwnerBranding";
+import { BrandingEditor, readImage } from "../screens/OwnerBranding";
 import { Blocks, defaultLayout, renderBlock, type Block } from "./blocks";
 import SiteEditor from "./SiteEditor";
 import { loginPath, useSession } from "../lib/session";
@@ -471,6 +471,18 @@ function AdminModes() {
   const add = () => { const m: Mode = { id: Math.random().toString(36).slice(2, 10), name: modes.length ? "New mode" : "Survival", text: "", version: site.version?.match(/\d+\.\d+/)?.[0] ? `${site.version.match(/\d+\.\d+/)![0]}+` : "", join: "", icon: MODE_ICONS[modes.length % MODE_ICONS.length], image: MODE_PICS[modes.length % 2], live: true, onSite: true }; setModes([...modes, m]); setEdit(m.id); };
   const save = () => { setMsg(null); api<{ modes: Mode[] }>(`/owner/servers/${site.id}/modes`, { method: "PUT", body: { modes } }).then((r) => { setSaved(r.modes); setModes(r.modes); setMsg({ text: "Saved. Your site shows the modes switched on.", ok: true }); }).catch((e: Error) => setMsg({ text: e.message, ok: false })); };
   const move = (i: number, d: number) => { const j = i + d; if (j < 0 || j >= modes.length) return; const n = [...modes]; [n[i], n[j]] = [n[j], n[i]]; setModes(n); };
+  const [uploading, setUploading] = useState(false);
+  const upload = (id: string) => {
+    const input = document.createElement("input");
+    input.type = "file"; input.accept = "image/png,image/jpeg,image/webp";
+    input.onchange = () => {
+      const f = input.files?.[0]; if (!f) return;
+      setUploading(true); setMsg(null);
+      readImage(f, 900, 500).then((data) => api<{ url: string }>(`/owner/servers/${site.id}/modes/${id}/image`, { method: "PUT", body: { image: data } }))
+        .then((r) => put(id, { image: r.url })).catch((e: Error) => setMsg({ text: e.message, ok: false })).finally(() => setUploading(false));
+    };
+    input.click();
+  };
   const cols = "2fr 1.6fr .8fr .9fr .9fr";
   const head: CSSProperties = {display: "grid", gridTemplateColumns: cols, gap: "16px", padding: "0 20px", height: "44px", alignItems: "center", fontSize: "12px", fontWeight: "600", letterSpacing: ".06em", textTransform: "uppercase", color: "#8E8E96"};
   const row: CSSProperties = {display: "grid", gridTemplateColumns: cols, gap: "16px", alignItems: "center", padding: "0 20px", minHeight: "64px", borderTop: "1px solid #1C1C1F", fontSize: "14px"};
@@ -525,7 +537,11 @@ function AdminModes() {
               <label style={lab}>{"Short line"}<input className="design-input" value={cur.text} maxLength={120} placeholder="Build a faction, raid others" onChange={(e) => put(cur.id, { text: e.target.value })} style={inp} /></label>
               <label style={lab}>{"How to join"}<input className="design-input" value={cur.join} maxLength={80} placeholder={`${ipOf(site)} or /server ${cur.name.toLowerCase()}`} onChange={(e) => put(cur.id, { join: e.target.value })} style={{...inp, fontFamily: "'JetBrains Mono', ui-monospace, monospace"}} /></label>
               <div style={lab}>{"Icon"}<div style={{display: "flex", gap: "8px", flexWrap: "wrap"}}>{MODE_ICONS.map((ic) => <button key={ic} type="button" aria-label="Use this icon" aria-pressed={cur.icon === ic} onClick={() => put(cur.id, { icon: ic })} style={{width: "40px", height: "40px", borderRadius: "8px", background: "#222226", border: "0", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", boxShadow: cur.icon === ic ? "0 0 0 2px #4F5BEA" : "none"}}><img alt="" src={ic} width="24" height="24" style={{imageRendering: "pixelated"}} /></button>)}</div></div>
-              <div style={lab}>{"Picture"}<div style={{display: "flex", gap: "8px"}}>{MODE_PICS.map((pc) => <button key={pc} type="button" aria-label="Use this picture" aria-pressed={cur.image === pc} onClick={() => put(cur.id, { image: pc })} style={{width: "96px", height: "56px", borderRadius: "8px", border: "0", padding: "0", overflow: "hidden", cursor: "pointer", boxShadow: cur.image === pc ? "0 0 0 2px #4F5BEA" : "none"}}><img alt="" src={pc} style={{width: "100%", height: "100%", objectFit: "cover"}} /></button>)}</div></div>
+              <div style={lab}>{"Picture"}<div style={{display: "flex", gap: "8px", flexWrap: "wrap"}}>
+                {!MODE_PICS.includes(cur.image) && <span style={{width: "96px", height: "56px", borderRadius: "8px", overflow: "hidden", boxShadow: "0 0 0 2px #4F5BEA"}}><img alt="Your picture" src={cur.image} style={{width: "100%", height: "100%", objectFit: "cover"}} /></span>}
+                {MODE_PICS.map((pc) => <button key={pc} type="button" aria-label="Use this picture" aria-pressed={cur.image === pc} onClick={() => put(cur.id, { image: pc })} style={{width: "96px", height: "56px", borderRadius: "8px", border: "0", padding: "0", overflow: "hidden", cursor: "pointer", boxShadow: cur.image === pc ? "0 0 0 2px #4F5BEA" : "none"}}><img alt="" src={pc} style={{width: "100%", height: "100%", objectFit: "cover"}} /></button>)}
+                <button type="button" onClick={() => upload(cur.id)} disabled={uploading} style={{width: "96px", height: "56px", borderRadius: "8px", border: "1px dashed #2A2A2F", background: "#0A0A0B", color: "#8E8E96", fontSize: "13px", cursor: "pointer"}}>{uploading ? "Uploading…" : "Upload"}</button></div>
+                <span style={{fontSize: "12px"}}>{"Wide pictures work best (about 900 × 500)."}</span></div>
               <div style={{display: "flex", alignItems: "center", gap: "12px"}}><div style={{flex: "1"}}><div style={{fontWeight: "500"}}>{"Live"}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{"Off = shows as “Coming soon”"}</div></div>{sw(cur.live, "Live", (v) => put(cur.id, { live: v }))}</div>
             </div>
             <div style={{display: "flex", flexDirection: "column", gap: "8px"}}><span style={{fontSize: "13px", color: "#8E8E96"}}>{"On your site"}</span>
