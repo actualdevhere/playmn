@@ -194,10 +194,10 @@ function AdminBranding() {
 export default function ServerSite() {
   return (
     <Routes>
+      <Route path="admin/editor" element={<SiteEditor />} />
       <Route path="admin" element={<AdminLayout />}>
         <Route index element={<AdminDashboard />} />
         <Route path="branding" element={<AdminBranding />} />
-        <Route path="editor" element={<SiteEditor />} />
         <Route path="*" element={<AdminDashboard />} />
       </Route>
       <Route element={<Layout />}>
