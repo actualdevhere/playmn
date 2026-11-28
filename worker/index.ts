@@ -51,8 +51,16 @@ async function currentUser(req: Request, env: Env): Promise<User | null> {
   const token = cookie(req, "pm_session");
   if (!token) return null;
   return env.DB.prepare(
-    "SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ?",
-  ).bind(token, now()).first<User>();
+    "SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ? AND NOT (u.banned_at IS NOT NULL AND (u.banned_until IS NULL OR u.banned_until > ?))",
+  ).bind(token, now(), now()).first<User>();
+}
+
+/** Why this account can't sign in, or null if it isn't banned. */
+async function banMessage(env: Env, userId: string) {
+  const b = await env.DB.prepare("SELECT banned_at, banned_until, ban_reason FROM users WHERE id = ?").bind(userId).first<{ banned_at: number | null; banned_until: number | null; ban_reason: string | null }>();
+  if (!b?.banned_at || (b.banned_until && b.banned_until <= now())) return null;
+  const until = b.banned_until ? ` until ${new Date(b.banned_until).toISOString().slice(0, 10)}` : "";
+  return `This account is banned from Playmn${until}${b.ban_reason ? `: ${b.ban_reason}` : ""}.`;
 }
 
 async function startSession(env: Env, req: Request, user: User) {
@@ -91,6 +99,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       .first<{ id: string; name: string; pw_hash: string; pw_salt: string }>() : null;
     const check = await hashPassword(b?.password ?? "", row?.pw_salt ?? "00".repeat(16));
     if (!row || !row.pw_hash || !timingSafeEqual(check.hash, row.pw_hash)) return fail(401, "Wrong name or password.");
+    const ban = await banMessage(env, row.id);
+    if (ban) return fail(403, ban);
     return startSession(env, req, { id: row.id, name: row.name });
   }
   if (path === "/auth/logout" && method === "POST") {
@@ -742,6 +752,7 @@ async function discordFinish(req: Request, env: Env, url: URL, code: string, nex
     // Keep the pictures current each time they sign in with Discord.
     await env.DB.prepare("UPDATE users SET discord_name = ?, discord_avatar = ?, discord_banner = ? WHERE id = ?").bind(d.username, d.avatar ?? null, d.banner ?? null, user.id).run();
   }
+  if (await banMessage(env, user.id)) return backTo(url, `/logins?error=banned`, [clear]);
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
     .bind(token, user.id, now(), now() + SESSION_DAYS * 86400_000).run();
@@ -961,6 +972,13 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
       servers: await n("SELECT COUNT(*) AS n FROM servers WHERE connected_at IS NOT NULL"), online: await n("SELECT COUNT(*) AS n FROM servers WHERE last_seen_at > ?", now() - 120_000),
       players: await n("SELECT COALESCE(SUM(players_online), 0) AS n FROM servers WHERE last_seen_at > ?", now() - 120_000),
       posts: await n("SELECT COUNT(*) AS n FROM posts WHERE created_at > ?", day),
+      banned: await n("SELECT COUNT(*) AS n FROM users WHERE banned_at IS NOT NULL AND (banned_until IS NULL OR banned_until > ?)", now()),
+      newServers: await n("SELECT COUNT(*) AS n FROM servers WHERE created_at > ?", now() - 30 * 864e5),
+      verified: await n("SELECT COUNT(*) AS n FROM servers WHERE verified_at IS NOT NULL"),
+      signups: (await env.DB.prepare("SELECT CAST((? - created_at) / 86400000 AS INTEGER) AS d, COUNT(*) AS n FROM users WHERE created_at > ? GROUP BY d").bind(now(), now() - 14 * 864e5).all<{ d: number; n: number }>()).results,
+      offline: (await env.DB.prepare("SELECT name, slug, last_seen_at FROM servers WHERE connected_at IS NOT NULL AND suspended_at IS NULL AND last_seen_at < ? ORDER BY last_seen_at DESC LIMIT 5").bind(now() - 120_000).all()).results,
+      top: (await env.DB.prepare(`SELECT s.id, s.name, s.slug, s.logo, s.players_online, s.last_seen_at, s.verified_at, u.name AS owner FROM servers s JOIN users u ON u.id = s.owner_id
+        WHERE s.connected_at IS NOT NULL ORDER BY (s.last_seen_at > ?) DESC, s.players_online DESC LIMIT 5`).bind(now() - 120_000).all()).results,
     });
   }
   if (path === "/admin/servers" && method === "GET") {
@@ -969,6 +987,36 @@ async function admin(req: Request, env: Env, user: User | null, path: string, me
       FROM servers s JOIN users u ON u.id = s.owner_id WHERE lower(s.name) LIKE ? OR lower(u.name) LIKE ? OR s.slug LIKE ? ORDER BY s.created_at DESC LIMIT 200`)
       .bind(q, q, q).all<ServerRow & { owner: string; owner_id: string }>();
     return json({ servers: results.map((r) => ({ ...publicServer(r), owner: r.owner, lastSeen: r.last_seen_at })) });
+  }
+  if (path === "/admin/players" && method === "GET") {
+    const q = `%${(url.searchParams.get("q") ?? "").trim().toLowerCase()}%`;
+    const { results } = await env.DB.prepare(`SELECT u.id, u.name, u.discord_name, u.discord_id, u.discord_avatar, u.created_at, u.is_admin, u.banned_at, u.banned_until, u.ban_reason,
+        (SELECT MAX(created_at) FROM sessions s WHERE s.user_id = u.id) AS seen, (SELECT COUNT(*) FROM posts p WHERE p.user_id = u.id) AS posts,
+        (SELECT COUNT(*) FROM servers v WHERE v.owner_id = u.id) AS servers
+      FROM users u WHERE lower(u.name) LIKE ? OR lower(COALESCE(u.discord_name, '')) LIKE ? ORDER BY u.created_at DESC LIMIT 200`).bind(q, q)
+      .all<{ id: string; name: string; discord_name: string | null; discord_id: string | null; discord_avatar: string | null; created_at: number; is_admin: number; banned_at: number | null; banned_until: number | null; ban_reason: string | null; seen: number | null; posts: number; servers: number }>();
+    return json({ players: results.map((r) => ({ id: r.id, name: r.name, discord: r.discord_name, avatar: avatarOf(r), joinedAt: r.created_at, admin: !!r.is_admin,
+      banned: !!r.banned_at && (!r.banned_until || r.banned_until > now()), bannedUntil: r.banned_until, banReason: r.ban_reason, lastSeen: r.seen, posts: r.posts, servers: r.servers })) });
+  }
+  const pl = path.match(/^\/admin\/players\/([\w-]+)\/ban$/);
+  if (pl && (method === "POST" || method === "DELETE")) {
+    const target = await env.DB.prepare("SELECT id, is_admin FROM users WHERE id = ?").bind(pl[1]).first<{ id: string; is_admin: number }>();
+    if (!target) return fail(404, "Player not found.");
+    if (method === "DELETE") {
+      await env.DB.prepare("UPDATE users SET banned_at = NULL, banned_until = NULL, ban_reason = NULL WHERE id = ?").bind(target.id).run();
+      return json({ ok: true });
+    }
+    if (target.id === user.id || target.is_admin) return fail(400, "Admins can't be banned. Remove their admin first.");
+    const b = (await body<{ reason?: string; days?: number | null }>(req)) ?? {};
+    const reason = (b.reason ?? "").trim().slice(0, 120);
+    if (reason.length < 3) return fail(400, "Give a reason.");
+    const days = b.days == null ? null : Number(b.days);
+    if (days !== null && !(days >= 1 && days <= 3650)) return fail(400, "Pick a ban length.");
+    await env.DB.batch([
+      env.DB.prepare("UPDATE users SET banned_at = ?, banned_until = ?, ban_reason = ? WHERE id = ?").bind(now(), days ? now() + days * 864e5 : null, reason, target.id),
+      env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(target.id),
+    ]);
+    return json({ ok: true });
   }
   const sv = path.match(/^\/admin\/servers\/([\w-]+)$/);
   if (sv && method === "PATCH") {

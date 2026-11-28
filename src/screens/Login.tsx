@@ -44,6 +44,7 @@ export default function Login() {
       "discord-cancelled": "Discord sign-in was cancelled.",
       "discord-state": "That Discord sign-in expired. Try again.",
       "discord-failed": "Discord sign-in didn't work. Try again.",
+      banned: "This account is banned from Playmn.",
     };
     if (code && msg[code]) setErrors({ login: msg[code] });
   }, []);
