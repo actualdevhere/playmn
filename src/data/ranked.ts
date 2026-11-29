@@ -120,17 +120,17 @@ export function useRanked(mode: Mode) {
   useEffect(() => {
     let live = true;
     setD(null);
-    if (mode === "Overall") return;
     api<RealRanked>(`/ranked/${mode}`).then((r) => live && setD(r)).catch(() => {});
     return () => { live = false; };
   }, [mode]);
-  const real = !!d && d.total > 0;
+  // Real data only: an empty ladder until someone plays ranked in this mode.
   return {
-    real,
-    entries: real ? d!.ladder : ladder(mode),
-    me: real ? (d!.me ? { place: d!.me.place, rating: d!.me.rating, tier: d!.me.tier, form: d!.me.form } : null) : myStanding(mode),
-    stats: real ? (d!.me ? statsFrom(d!.me) : null) : modeStats(mode),
+    real: true,
+    loaded: !!d,
+    entries: d?.ladder ?? [],
+    me: d?.me ? { place: d.me.place, rating: d.me.rating, tier: d.me.tier, form: d.me.form } : null,
+    stats: d?.me && d.me.series.length ? statsFrom(d.me) : null,
     hosts: d?.hosts ?? [],
-    recent: real ? d!.me?.recent ?? [] : null,
+    recent: d?.me?.recent ?? [],
   };
 }

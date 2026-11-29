@@ -2323,6 +2323,22 @@ async function reportMatch(env: Env, serverId: string, b: { mode?: string; winne
 }
 
 async function rankedLadder(env: Env, user: User | null, modeIn: string) {
+  // Overall: each player's best rating in any mode.
+  if (modeIn.toLowerCase() === "overall") {
+    const { results } = await env.DB.prepare(`SELECT name, MAX(rating) AS rating, SUM(wins) AS wins, SUM(losses) AS losses FROM ranked_ratings GROUP BY name_key ORDER BY rating DESC LIMIT 100`)
+      .all<{ name: string; rating: number; wins: number; losses: number }>();
+    const total = await env.DB.prepare("SELECT COUNT(DISTINCT name_key) AS n FROM ranked_ratings").first<{ n: number }>();
+    let me = null;
+    if (user) {
+      const r = await env.DB.prepare("SELECT MAX(rating) AS rating, MAX(peak) AS peak, SUM(wins) AS wins, SUM(losses) AS losses FROM ranked_ratings WHERE name_key = ?").bind(user.name.toLowerCase())
+        .first<{ rating: number | null; peak: number; wins: number; losses: number }>();
+      if (r?.rating) {
+        const place = await env.DB.prepare("SELECT COUNT(*) + 1 AS n FROM (SELECT MAX(rating) AS best FROM ranked_ratings GROUP BY name_key) WHERE best > ?").bind(r.rating).first<{ n: number }>();
+        me = { place: place?.n ?? 0, rating: r.rating, peak: r.peak, tier: tierOf(r.rating), peakTier: tierOf(r.peak), wins: r.wins, losses: r.losses, recent: [], series: [], form: `${r.wins} wins, ${r.losses} losses in all modes` };
+      }
+    }
+    return json({ mode: "Overall", total: total?.n ?? 0, ladder: results.map((e) => ({ ...e, tier: tierOf(e.rating) })), me, hosts: [] });
+  }
   const mode = RANKED_MODES.find((m) => m.toLowerCase() === modeIn.toLowerCase());
   if (!mode) return fail(404, "Unknown mode.");
   const { results } = await env.DB.prepare("SELECT name, rating, wins, losses FROM ranked_ratings WHERE mode = ? ORDER BY rating DESC LIMIT 100").bind(mode).all<{ name: string; rating: number; wins: number; losses: number }>();
