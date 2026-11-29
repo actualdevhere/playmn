@@ -15,7 +15,7 @@ const removeBtn: CSSProperties = {position: "absolute", top: "8px", right: "8px"
 const pill: CSSProperties = {position: "relative", alignSelf: "flex-start", height: "30px", padding: "0 10px", borderRadius: "15px", background: "#19191C", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px"};
 const field: CSSProperties = {height: "36px", padding: "0 10px", borderRadius: "8px", background: "#222226", border: "0", outline: "0", color: "#EDEDEF", fontSize: "13px", fontFamily: "inherit", minWidth: "0"};
 
-export function Composer({ server: fixedServer, category: startCategory = "general", onClose, onPosted }: { server?: ForumServer; category?: string; onClose?: () => void; onPosted?: (p: ApiPost) => void }) {
+export function Composer({ server: fixedServer, category: startCategory = "general", allowed, onClose, onPosted }: { server?: ForumServer; category?: string; allowed?: string[]; onClose?: () => void; onPosted?: (p: ApiPost) => void }) {
   const navigate = useNavigate();
   const { user } = useSession();
   const [error, setError] = useState("");
@@ -60,7 +60,7 @@ export function Composer({ server: fixedServer, category: startCategory = "gener
       .then((r) => { if (onPosted) onPosted(r.post); else navigate(`/p/${r.post.id}`); })
       .catch((e: Error) => setError(e.message)).finally(() => setBusy(false));
   };
-  const cats = Object.entries(CATEGORY_LABEL).filter(([k]) => k !== "lfg" && (k !== "appeals" || server));
+  const cats = Object.entries(CATEGORY_LABEL).filter(([k]) => k !== "lfg" && (allowed ? allowed.includes(k) : k !== "appeals" || server));
   return (
     <div role="dialog" aria-label="New post" style={{width: "600px", maxWidth: "100%", borderRadius: "20px", background: "#121214", boxShadow: "0 30px 80px rgba(0,0,0,.7)", overflow: "hidden"}}>
       <div style={{height: "56px", padding: "0 20px", display: "flex", alignItems: "center", gap: "10px"}}><span style={{flex: "1", fontSize: "16px", fontWeight: "700"}}>{"New post"}</span><Link to="/feed" onClick={(e) => { if (onClose) { e.preventDefault(); onClose(); } }} aria-label="Close" style={{display: "flex", color: "inherit"}}><svg style={{transform: "rotate(45deg)"}} width="18" height="18" viewBox="0 0 24 24" fill="#8E8E96" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg></Link></div>
@@ -95,7 +95,7 @@ export function Composer({ server: fixedServer, category: startCategory = "gener
         <div style={{display: "flex", alignItems: "center", gap: "4px"}}>
           <button type="button" title="Add pictures" aria-pressed={images.length > 0} disabled={images.length >= 4 || uploading} onClick={addMedia} style={tool}><svg width="17" height="17" viewBox="0 0 24 24" fill="#8E8E96" style={{color: "#8E8E96", flex: "none"}} aria-hidden="true"><path fillRule="evenodd" d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3Zm2.5 3.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM5 17.5 9.5 13l3 3 3-4 3.5 5.5Z" /></svg>{uploading ? "Uploading…" : "Media"}</button>
           <button type="button" title="Poll" aria-pressed={attach === "poll"} onClick={() => setAttach(attach === "poll" ? null : "poll")} style={tool}><svg width="17" height="17" viewBox="0 0 24 24" fill="#8E8E96" style={{color: "#8E8E96", flex: "none"}} aria-hidden="true"><rect x="3" y="12" width="4.5" height="9" rx="1.6" /><rect x="9.75" y="7" width="4.5" height="14" rx="1.6" /><rect x="16.5" y="3" width="4.5" height="18" rx="1.6" /></svg>{"Poll"}</button>
-          <button type="button" title="LFG" aria-pressed={attach === "lfg"} onClick={() => setAttach(attach === "lfg" ? null : "lfg")} style={tool}><svg style={{transform: "rotate(45deg)"}} width="12" height="12" viewBox="0 0 24 24" fill="#8E8E96" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>{"LFG"}</button>
+          {(!allowed || allowed.includes("lfg")) && <button type="button" title="LFG" aria-pressed={attach === "lfg"} onClick={() => setAttach(attach === "lfg" ? null : "lfg")} style={tool}><svg style={{transform: "rotate(45deg)"}} width="12" height="12" viewBox="0 0 24 24" fill="#8E8E96" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>{"LFG"}</button>}
         </div>
         <span style={{flex: "1"}} />
         <span role="status" style={{fontSize: "12px", color: error ? "#FF8A5B" : "#8E8E96", marginRight: "12px"}}>{error || (images.length > 0 ? `${images.length} / 4 pictures` : "")}</span>

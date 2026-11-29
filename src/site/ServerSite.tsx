@@ -8,6 +8,8 @@ import { SERVER_PAGES, rememberAdminSlug, serverPage } from "./server-pages";
 import { api } from "../lib/api";
 import StorePage from "../screens/StorePage";
 import { BrandingEditor, readImage } from "../screens/OwnerBranding";
+import { Forum } from "../components/forum";
+import { CATEGORY_LABEL, type ApiPost } from "../data/posts";
 import { Blocks, defaultLayout, renderBlock, type Block } from "./blocks";
 import SiteEditor from "./SiteEditor";
 import { loginPath, useSession } from "../lib/session";
@@ -29,6 +31,7 @@ const useSite = () => useOutletContext<Site>();
 /** The design's side-menu icons (CubiqSiteLayout). */
 const ICON: Record<string, ReactNode> = {
   home: <><rect height="10" rx="2.5" width="8" x="3" y="3" /><rect height="6" rx="2.5" width="8" x="13" y="3" /><rect height="6" rx="2.5" width="8" x="3" y="15" /><rect height="10" rx="2.5" width="8" x="13" y="11" /></>,
+  forum: <path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 4v-4H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" />,
   rules: <><path d="M4 5a2 2 0 0 1 2-2h5v17H6a2 2 0 0 0-2 2Z" /><path d="M20 5a2 2 0 0 0-2-2h-5v17h5a2 2 0 0 1 2 2Z" opacity=".55" /></>,
   store: <><path d="M2.5 3.5h2.2a1.5 1.5 0 0 1 1.5 1.2L6.5 6h13.2a1.2 1.2 0 0 1 1.2 1.5l-1.6 6.4A2.5 2.5 0 0 1 16.9 16H9.3a2.5 2.5 0 0 1-2.4-1.9L5 5.5H2.5Z" /><circle cx="9.5" cy="19.5" r="1.8" /><circle cx="17" cy="19.5" r="1.8" /></>,
   join: <path d="M8 5.5v13l10-6.5Z" stroke="currentColor" strokeLinejoin="round" strokeWidth="3" />,
@@ -98,7 +101,7 @@ function Layout() {
           {site.logo ? <img alt={`${site.name} logo`} height="28" src={site.logo} style={{width: "28px", height: "28px", flex: "none", objectFit: "contain"}} width="28" /> : <span className="site-accent" style={{width: "28px", height: "28px", flex: "none", borderRadius: "7px", fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{site.name[0].toUpperCase()}</span>}
           <span style={{fontSize: "18px", fontWeight: "700", letterSpacing: "-0.02em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{site.name}</span>
         </Link>
-        {nav(`/s/${slug}`, "Home", "home", true)}{nav(`/s/${slug}/rules`, "Rules", "rules")}{nav(`/s/${slug}/store`, "Store", "store")}{nav(`/s/${slug}/join`, "Help", "join")}
+        {nav(`/s/${slug}`, "Home", "home", true)}{nav(`/s/${slug}/forum`, "Forum", "forum")}{nav(`/s/${slug}/rules`, "Rules", "rules")}{nav(`/s/${slug}/store`, "Store", "store")}{nav(`/s/${slug}/join`, "Help", "join")}
         <div style={{marginTop: "auto", padding: "12px", borderRadius: "10px", background: "#19191C", display: "flex", flexDirection: "column", gap: "8px"}}>
           <div style={{fontSize: "11px", fontWeight: "600", letterSpacing: ".08em", color: "#8E8E96"}}>{"SERVER IP"}</div>
           <div style={{display: "flex", alignItems: "center", gap: "8px"}}><span style={{fontFamily: "'JetBrains Mono', ui-monospace, monospace", fontSize: "13px", fontWeight: "500", flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{ipOf(site)}</span>
@@ -199,6 +202,35 @@ function Join() {
   </>);
 }
 
+type ForumInfo = { categories: Record<string, string>; staff: boolean; top: { name: string; score: number; avatar: string | null }[] };
+/** The design's server Forum board: this server's posts on the Playmn forum (same posts, same replies). */
+function ForumPage() {
+  const site = useSite();
+  const [info, setInfo] = useState<ForumInfo | null>(null);
+  useEffect(() => { api<ForumInfo>(`/site/${site.slug}/forum`).then(setInfo).catch(() => setInfo({ categories: {}, staff: false, top: [] })); }, [site.slug]);
+  const box: CSSProperties = {padding: "18px 0 0", borderTop: "1px solid #19191C"};
+  const row: CSSProperties = {height: "46px", display: "flex", alignItems: "center", gap: "10px", borderTop: "1px solid #19191C", color: "#EDEDEF", textDecoration: "none"};
+  const head = (name: string, px: number) => <img alt="" height={px} src={`https://mc-heads.net/avatar/${encodeURIComponent(name)}/${px}`} onError={(e) => { e.currentTarget.src = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png"; }} style={{width: `${px}px`, height: `${px}px`, flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width={px} />;
+  const side = <>
+    {site.staff.length > 0 && <div style={box}><div style={{fontSize: "15px", fontWeight: "600", marginBottom: "8px"}}>{"Staff"}</div>
+      {site.staff.slice(0, 6).map((m) => <Link key={m.name} to={`/u/${m.name}`} style={row}>{head(m.name, 28)}<span style={{flex: "1", fontSize: "14px"}}>{m.name}</span><span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: m.role === "Owner" ? "#4F5BEA22" : "#222226", color: m.role === "Owner" ? "#8B93FF" : "#8E8E96", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>{m.role}</span></Link>)}</div>}
+    {info && info.top.length > 0 && <div style={box}><div style={{fontSize: "15px", fontWeight: "600", marginBottom: "8px"}}>{"Top this week"}</div>
+      {info.top.map((t, i) => <Link key={t.name} to={`/u/${t.name}`} style={row}><span style={{width: "16px", fontWeight: "800", color: "#8E8E96"}}>{i + 1}</span><img alt="" height="26" src={avatar(t.avatar).src} style={{width: "26px", height: "26px", flex: "none", borderRadius: "4px", ...avatar(t.avatar).style}} width="26" /><span style={{flex: "1", fontSize: "14px"}}>{t.name}</span><span style={{display: "flex", alignItems: "center", gap: "4px", fontSize: "13px", color: "#8E8E96"}}><img alt="" aria-hidden="true" height="14" src="/blob/18abe6a5f97f1a13a3b879dd38224ed7.png" style={{width: "14px", height: "14px", flex: "none", imageRendering: "pixelated"}} width="14" />{t.score}</span></Link>)}</div>}
+    {site.brand.rules.length > 0 && <div style={{padding: "16px 0 0", borderTop: "1px solid #19191C"}}><div style={{display: "flex", alignItems: "center", gap: "10px"}}><span style={{flex: "1", fontSize: "14px"}}>{"Read the forum rules before posting."}</span><Link style={{fontSize: "13px"}} to={`/s/${site.slug}/rules`}>{"Rules"}</Link></div></div>}
+  </>;
+  return (<>
+    <SiteHeader title="Forum" />
+    <Body>
+      <div style={{display: "flex", alignItems: "center", gap: "10px", padding: "12px 16px", borderRadius: "14px", background: "#121214", fontSize: "13px", color: "#8E8E96", flexWrap: "wrap"}}>
+        <img alt="" aria-hidden="true" src="/blob/b48857407954758bc1a3066f17ebbb92.png" style={{height: "13px", width: "auto", flex: "none"}} />
+        <span style={{flex: "1", minWidth: "200px"}}>{`Posts here also show in the ${site.name} section on playmn.app. Same account, same replies.`}</span>
+        <Link style={{fontSize: "13px"}} to="/feed">{"Open network feed"}</Link>
+      </div>
+      {info && <Forum server={{ name: site.name, slug: site.slug, logo: site.logo, accent: site.accent }} cats={info.categories} staff={info.staff} side={side} />}
+    </Body>
+  </>);
+}
+
 function Store() {
   return <><SiteHeader title="Store" /><div className="site-pad" style={{padding: "0 28px 28px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}><StorePage /></div></>;
 }
@@ -247,6 +279,7 @@ function AdminLayout() {
         {item(`/s/${slug}/admin/reports`, "Reports", "Reports", badge(reports))}
         {item(`/s/${slug}/admin/stats`, "Players & stats", "Players")}
         {item(`/s/${slug}/admin/modes`, "Modes", "Modes")}
+        {item(`/s/${slug}/admin/forum`, "Forum", "Forum")}
         {item(`/s/${slug}/admin/store`, "Store", "Store", badge(pending))}
         {item(`/s/${slug}/admin/events`, "Events", "Modes")}
         {item(`/s/${slug}/admin/seasons`, "Seasons", "Forum")}
@@ -553,6 +586,92 @@ function AdminModes() {
   );
 }
 
+type ForumAdmin = {
+  stats: { today: number; locked: number; members: number; reported: number };
+  categories: Record<string, string>; counts: Record<string, number>; pinned: ApiPost[];
+  reports: { count: number; reasons: string[]; last: number; post: ApiPost }[];
+};
+const WHO: [string, string][] = [["everyone", "Everyone"], ["staff", "Staff only"], ["off", "Off"]];
+
+/** The design's admin Forum board: reported posts, pinned posts and categories for this server's forum. */
+function AdminForum() {
+  const site = useSite();
+  const [d, setD] = useState<ForumAdmin | null>(null);
+  const [tab, setTab] = useState<"reported" | "categories" | "pinned">("reported");
+  const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const load = useCallback(() => api<ForumAdmin>(`/owner/servers/${site.id}/forum`).then(setD).catch(() => {}), [site.id]);
+  useEffect(() => { load(); }, [load]);
+  const act = (postId: string, action: "keep" | "delete" | "lock") => api(`/owner/servers/${site.id}/forum/reports/${postId}`, { body: { action } }).then(load).catch((e: Error) => setMsg({ text: e.message, ok: false }));
+  const mute = (p: ApiPost) => api(`/owner/servers/${site.id}/mutes`, { body: { name: p.author, reason: "Forum", hours: 24 } }).then(() => act(p.id, "keep")).then(() => setMsg({ text: `${p.author} is muted for 1 day (chat in game and this forum).`, ok: true })).catch((e: Error) => setMsg({ text: e.message, ok: false }));
+  const setCat = (k: string, v: string) => d && api<{ categories: Record<string, string> }>(`/owner/servers/${site.id}/forum`, { method: "PUT", body: { categories: { ...d.categories, [k]: v } } }).then((r) => { setD({ ...d, categories: r.categories }); setMsg({ text: "Saved.", ok: true }); }).catch((e: Error) => setMsg({ text: e.message, ok: false }));
+  const unpin = (p: ApiPost) => api(`/posts/${p.id}`, { method: "PATCH", body: { pinned: false } }).then(load).catch(() => {});
+  const seg = (on: boolean): CSSProperties => ({height: "34px", padding: "0 14px", borderRadius: "4px", border: "0", fontSize: "13px", background: on ? "#222226" : "transparent", color: on ? "#EDEDEF" : "#8E8E96", cursor: "pointer", flex: "none"});
+  const blue: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#4F5BEA", color: "#FFFFFF", fontSize: "14px", fontWeight: "600", cursor: "pointer"};
+  const grey: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#222226", color: "#EDEDEF", fontSize: "14px", cursor: "pointer"};
+  const stat = (k: string, v: number | string) => <div style={{padding: "2px 0 2px 16px", boxShadow: "inset 1px 0 0 #1C1C1F"}}><div style={{fontSize: "12px", color: "#8E8E96"}}>{k}</div><div style={{marginTop: "4px", fontSize: "20px", fontWeight: "600"}}>{v}</div></div>;
+  const urgent = (r: ForumAdmin["reports"][number]) => r.count >= 3 || r.reasons.some((x) => /scam|hate|threat|cheat/i.test(x));
+  const pinnedCard = (
+    <section style={card}><h3 style={cardTitle}>{"Pinned"}</h3>
+      {d?.pinned.length === 0 && <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Nothing pinned. Use Pin on a post in the forum."}</div>}
+      {d?.pinned.map((p) => <div key={p.id} style={{display: "flex", alignItems: "center", gap: "10px", fontSize: "14px"}}><Link to={`/p/${p.id}`} style={{flex: "1", minWidth: "0", color: "#EDEDEF", textDecoration: "none", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{p.text.split("\n")[0] || "Picture"}</Link><button type="button" onClick={() => unpin(p)} style={{border: "0", background: "transparent", color: "#60A5FA", fontSize: "13px", cursor: "pointer", padding: "0"}}>{"Unpin"}</button></div>)}
+    </section>);
+  return (
+    <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}>
+      <AdminHeader title="Forum" />
+      <div className="site-pad" style={{padding: "8px 28px 28px", display: "flex", flexDirection: "column", gap: "20px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}>
+        <div className="stat-grid" style={{display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px"}}>
+          {stat("Posts today", d?.stats.today ?? "…")}{stat("Reported", d?.stats.reported ?? "…")}{stat("Locked", d?.stats.locked ?? "…")}{stat("Members", d?.stats.members ?? "…")}
+        </div>
+        <div style={{display: "flex", alignItems: "center", gap: "12px", flexWrap: "wrap"}}>
+          <div role="tablist" style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "6px", background: "#121214"}}>
+            <button type="button" role="tab" aria-selected={tab === "reported"} onClick={() => setTab("reported")} style={seg(tab === "reported")}>{`Reported${d ? ` · ${d.reports.length}` : ""}`}</button>
+            <button type="button" role="tab" aria-selected={tab === "categories"} onClick={() => setTab("categories")} style={seg(tab === "categories")}>{"Categories"}</button>
+            <button type="button" role="tab" aria-selected={tab === "pinned"} onClick={() => setTab("pinned")} style={seg(tab === "pinned")}>{"Pinned"}</button>
+          </div>
+          <Link to={`/s/${site.slug}/forum`} style={{fontSize: "13px"}}>{"Open forum ↗"}</Link>
+          {msg && <span role="status" style={{fontSize: "13px", color: msg.ok ? "#4ADE80" : "#FF8A5B"}}>{msg.text}</span>}
+        </div>
+        {tab === "reported" && <div className="site-grid" style={{display: "grid", gridTemplateColumns: "minmax(0,1fr) 320px", gap: "20px", alignItems: "start"}}>
+          <div style={{display: "flex", flexDirection: "column", gap: "0", minWidth: "0"}}>
+            <h3 style={{...cardTitle, marginBottom: "8px"}}>{"Reported posts"}</h3>
+            {d && d.reports.length === 0 && <div style={{padding: "16px 0", borderTop: "1px solid #1C1C1F", fontSize: "14px", color: "#8E8E96"}}>{"No reported posts. Nice."}</div>}
+            {d?.reports.map((r) => (
+              <article key={r.post.id} style={{padding: "16px 0", display: "flex", flexDirection: "column", gap: "12px", borderTop: "1px solid #1C1C1F"}}>
+                <div style={{display: "flex", alignItems: "center", gap: "10px"}}>
+                  <img alt="" height="36" src={avatar(r.post.avatar).src} style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...avatar(r.post.avatar).style}} width="36" />
+                  <div style={{flex: "1", minWidth: "0"}}><div style={{fontWeight: "500", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{`${r.post.author} · ${r.post.text.split("\n")[0] || "Picture"}`}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{`${CATEGORY_LABEL[r.post.category] ?? "General"} · ${r.count} report${r.count === 1 ? "" : "s"} · ${r.reasons.join(", ")}`}</div></div>
+                  <span style={{display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "13px", flex: "none"}}><span style={{width: "7px", height: "7px", borderRadius: "50%", background: urgent(r) ? "#FF8A5B" : "#FBBF24"}} />{urgent(r) ? "Urgent" : "Open"}</span>
+                </div>
+                <Link to={`/p/${r.post.id}`} style={{fontSize: "14px", color: "#C9C9D1", lineHeight: "1.6", textDecoration: "none", overflowWrap: "anywhere", display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden"}}>{r.post.text || "(picture only)"}</Link>
+                <div style={{display: "flex", gap: "8px", flexWrap: "wrap"}}>
+                  <button type="button" onClick={() => { if (confirm("Delete this post for everyone?")) act(r.post.id, "delete"); }} style={blue}>{"Delete post"}</button>
+                  <button type="button" onClick={() => mute(r.post)} style={grey}>{"Mute author"}</button>
+                  {!r.post.locked && <button type="button" onClick={() => act(r.post.id, "lock")} style={grey}>{"Lock thread"}</button>}
+                  <button type="button" onClick={() => act(r.post.id, "keep")} style={grey}>{"Keep"}</button>
+                </div>
+              </article>))}
+          </div>
+          <div style={{display: "flex", flexDirection: "column", gap: "16px"}}>{pinnedCard}</div>
+        </div>}
+        {tab === "pinned" && pinnedCard}
+        {tab === "categories" && d && <>
+          <div style={{fontSize: "13px", color: "#8E8E96"}}>{"Choose which categories your forum has and who can post in them. Muted players can still post appeals."}</div>
+          <div style={{borderRadius: "6px", background: "#121214", overflowX: "auto"}}><div style={{minWidth: "520px"}}>
+            <div className="keep-grid" style={{display: "grid", gridTemplateColumns: "1.4fr .6fr 1.6fr", gap: "16px", padding: "0 20px", height: "44px", alignItems: "center", fontSize: "12px", fontWeight: "600", letterSpacing: ".06em", textTransform: "uppercase", color: "#8E8E96"}}><div>{"Category"}</div><div>{"Posts"}</div><div>{"Who can post"}</div></div>
+            {Object.keys(CATEGORY_LABEL).map((k) => (
+              <div key={k} className="keep-grid" style={{display: "grid", gridTemplateColumns: "1.4fr .6fr 1.6fr", gap: "16px", alignItems: "center", padding: "0 20px", minHeight: "56px", borderTop: "1px solid #1C1C1F", fontSize: "14px"}}>
+                <div>{CATEGORY_LABEL[k]}</div><div style={{color: "#8E8E96"}}>{d.counts[k] ?? 0}</div>
+                <div style={{display: "flex", gap: "4px", padding: "3px", borderRadius: "6px", background: "#0A0A0B", justifySelf: "start"}}>
+                  {WHO.filter(([w]) => k !== "general" || w !== "off").map(([w, t]) => <button key={w} type="button" aria-pressed={d.categories[k] === w} onClick={() => setCat(k, w)} style={{...seg(d.categories[k] === w), height: "30px", padding: "0 10px"}}>{t}</button>)}
+                </div>
+              </div>))}
+          </div></div>
+        </>}
+      </div>
+    </main>
+  );
+}
+
 /** An owner page shown inside the admin panel, scoped to this server. */
 function OwnerPage({ children }: { children: ReactNode }) {
   return <div className="site-pad in-admin" style={{flex: "1", minWidth: "0", display: "flex", padding: "0 20px 28px", boxSizing: "border-box", maxWidth: "1196px"}}><Suspense fallback={<div aria-busy="true" />}>{children}</Suspense></div>;
@@ -572,12 +691,14 @@ export default function ServerSite() {
         <Route path="branding" element={<AdminBranding />} />
         <Route path="reports" element={<AdminReports />} />
         <Route path="modes" element={<AdminModes />} />
+        <Route path="forum" element={<AdminForum />} />
         {SERVER_PAGES.map((pg) => { const Page = serverPage(pg); return Page ? <Route key={pg} path={pg} element={<OwnerPage><Page /></OwnerPage>} /> : null; })}
         <Route path="*" element={<AdminDashboard />} />
       </Route>
       <Route element={<Layout />}>
         <Route index element={<Home />} />
         <Route path="store" element={<Store />} />
+        <Route path="forum" element={<ForumPage />} />
         <Route path="rules" element={<Rules />} />
         <Route path="join" element={<Join />} />
         <Route path="*" element={<Home />} />

@@ -221,6 +221,16 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     return createPost(req, env, user!);
   }
   if (path === "/posts/servers" && method === "GET") return forumServers(env, user);
+  const fi = path.match(/^\/site\/([a-z0-9-]{1,30})\/forum$/);
+  if (fi && method === "GET") {
+    const srv = await env.DB.prepare("SELECT id, forum FROM servers WHERE slug = ? AND suspended_at IS NULL").bind(fi[1]).first<{ id: string; forum: string }>();
+    if (!srv) return fail(404, "Server not found.");
+    const { results: top } = await env.DB.prepare(`SELECT u.name, u.discord_id, u.discord_avatar, COUNT(x.target) AS score FROM posts p JOIN users u ON u.id = p.user_id
+        LEFT JOIN reactions x ON x.target LIKE p.id || ':%' WHERE p.server_id = ? AND p.created_at > ? GROUP BY p.user_id ORDER BY score DESC, COUNT(DISTINCT p.id) DESC LIMIT 3`)
+      .bind(srv.id, now() - 7 * 864e5).all<{ name: string; discord_id: string | null; discord_avatar: string | null; score: number }>();
+    return json({ categories: forumConfig(srv.forum), staff: user ? await canModerate(env, user, srv.id) : false,
+      top: top.map((t) => ({ name: t.name, score: t.score, avatar: avatarOf({ discord_id: t.discord_id, discord_avatar: t.discord_avatar }) })) });
+  }
   if (path === "/uploads" && method === "POST") {
     const denied = needUser() ?? await mutedFail(env, user!); if (denied) return denied;
     const b = await body<{ image?: string }>(req);
@@ -580,6 +590,45 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       }
       return json({ modes: parseModes(srv.modes) });
     }
+    const sforum = path.match(/^\/owner\/servers\/([\w-]+)\/forum(?:\/reports\/([\w-]+))?$/);
+    if (sforum) {
+      const srv = await env.DB.prepare("SELECT id, forum FROM servers WHERE id = ? AND owner_id = ?").bind(sforum[1], user.id).first<{ id: string; forum: string }>();
+      if (!srv) return fail(404, "Server not found.");
+      if (sforum[2] && method === "POST") {
+        const b = await body<{ action?: string }>(req);
+        const post = await env.DB.prepare("SELECT id FROM posts WHERE id = ? AND server_id = ?").bind(sforum[2], srv.id).first();
+        if (!post) return fail(404, "That post isn't on this server.");
+        if (b?.action === "delete") { await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(sforum[2]).run(); await env.DB.prepare("DELETE FROM replies WHERE post_key = ?").bind(sforum[2]).run(); }
+        if (b?.action === "lock") await env.DB.prepare("UPDATE posts SET locked_at = ? WHERE id = ?").bind(now(), sforum[2]).run();
+        await env.DB.prepare("UPDATE reports SET status = ?, handled_by = ?, handled_at = ? WHERE kind = 'post' AND target_id = ? AND status = 'open'")
+          .bind(b?.action === "delete" ? "removed" : "dismissed", user.name, now(), sforum[2]).run();
+        return json({ ok: true });
+      }
+      if (!sforum[2] && method === "PUT") {
+        const b = await body<{ categories?: Record<string, string> }>(req);
+        const cfg = forumConfig(JSON.stringify({ categories: b?.categories ?? {} }));
+        cfg.general = cfg.general === "off" ? "everyone" : cfg.general; // the forum always has General
+        await env.DB.prepare("UPDATE servers SET forum = ? WHERE id = ?").bind(JSON.stringify({ categories: cfg }), srv.id).run();
+        return json({ categories: cfg });
+      }
+      if (!sforum[2] && method === "GET") {
+        const day = now() - 864e5;
+        const [stats, counts, reported, pinned] = await Promise.all([
+          env.DB.prepare(`SELECT (SELECT COUNT(*) FROM posts WHERE server_id = ?1 AND created_at > ?2) AS today, (SELECT COUNT(*) FROM posts WHERE server_id = ?1 AND locked_at IS NOT NULL) AS locked,
+              (SELECT COUNT(DISTINCT user_id) FROM posts WHERE server_id = ?1) AS members, (SELECT COUNT(DISTINCT r.target_id) FROM reports r JOIN posts p ON p.id = r.target_id WHERE r.kind = 'post' AND r.status = 'open' AND p.server_id = ?1) AS reported`)
+            .bind(srv.id, day).first<{ today: number; locked: number; members: number; reported: number }>(),
+          env.DB.prepare("SELECT category, COUNT(*) AS n FROM posts WHERE server_id = ? GROUP BY category").bind(srv.id).all<{ category: string; n: number }>(),
+          env.DB.prepare(`SELECT r.target_id AS id, COUNT(*) AS n, group_concat(DISTINCT r.reason) AS reasons, MAX(r.created_at) AS last FROM reports r JOIN posts p ON p.id = r.target_id
+              WHERE r.kind = 'post' AND r.status = 'open' AND p.server_id = ? GROUP BY r.target_id ORDER BY n DESC, last DESC LIMIT 50`).bind(srv.id).all<{ id: string; n: number; reasons: string; last: number }>(),
+          postRows(env, user, "p.server_id = ? AND p.pinned_at IS NOT NULL", [srv.id], 20, "p.pinned_at DESC"),
+        ]);
+        const posts = reported.results.length ? await postRows(env, user, `p.id IN (${reported.results.map(() => "?").join(", ")})`, reported.results.map((x) => x.id), 50) : [];
+        return json({
+          stats, categories: forumConfig(srv.forum), counts: Object.fromEntries(counts.results.map((c) => [c.category, c.n])), pinned,
+          reports: reported.results.map((x) => ({ count: x.n, reasons: x.reasons.split(","), last: x.last, post: posts.find((p) => p.id === x.id) })).filter((x) => x.post),
+        });
+      }
+    }
     const dash = path.match(/^\/owner\/servers\/([\w-]+)\/dashboard$/);
     if (dash && method === "GET") {
       const srv = await env.DB.prepare("SELECT id, players_online, last_seen_at, connected_at, version, platform FROM servers WHERE id = ? AND owner_id = ?").bind(dash[1], user.id)
@@ -788,6 +837,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 // ---------- Forum ----------
 
 const CATEGORIES = ["general", "announcements", "builds", "help", "suggestions", "lfg", "appeals"];
+type Who = "everyone" | "staff" | "off";
+const FORUM_DEFAULTS: Record<string, Who> = { general: "everyone", announcements: "staff", builds: "everyone", help: "everyone", suggestions: "everyone", lfg: "everyone", appeals: "everyone" };
+const forumConfig = (raw: string | null): Record<string, Who> => {
+  let c: Record<string, string> = {};
+  try { c = (JSON.parse(raw ?? "{}") as { categories?: Record<string, string> }).categories ?? {}; } catch { /* default */ }
+  return Object.fromEntries(CATEGORIES.map((k) => [k, (["everyone", "staff", "off"].includes(c[k]) ? c[k] : FORUM_DEFAULTS[k]) as Who]));
+};
 type PostOut = {
   id: string; text: string; images: string[]; attach: string | null; at: number; author: string; avatar: string | null; mine: boolean;
   server: { name: string; slug: string; logo: string | null; accent: string } | null; category: string; pinned: boolean; locked: boolean;
@@ -858,10 +914,18 @@ async function createPost(req: Request, env: Env, user: User) {
   if (attach === "poll" && (poll.length < 2 || poll.length > 4 || new Set(poll.map((o) => o.toLowerCase())).size !== poll.length)) return fail(400, "A poll needs 2 to 4 different options.");
   if (!text && !images.length) return fail(400, "Write something first.");
   let category = CATEGORIES.includes(b?.category ?? "") ? b!.category! : attach === "lfg" ? "lfg" : "general";
-  const srv = b?.server ? await env.DB.prepare("SELECT id, name, owner_id FROM servers WHERE slug = ? AND suspended_at IS NULL").bind(b.server).first<{ id: string; name: string; owner_id: string }>() : null;
+  const srv = b?.server ? await env.DB.prepare("SELECT id, name, owner_id, forum FROM servers WHERE slug = ? AND suspended_at IS NULL").bind(b.server).first<{ id: string; name: string; owner_id: string; forum: string }>() : null;
   if (b?.server && !srv) return fail(404, "That server isn't on Playmn.");
-  if (category === "announcements" && !(await canModerate(env, user, srv?.id ?? null))) return fail(403, srv ? `Only ${srv.name}'s staff can post announcements.` : "Pick a server you run to post an announcement.");
   if (category === "appeals" && !srv) category = "general";
+  if (srv) {
+    const who = forumConfig(srv.forum)[category];
+    if (who === "off") return fail(400, `${srv.name} doesn't use ${category === "lfg" ? "LFG" : category} posts.`);
+    const staff = await canModerate(env, user, srv.id);
+    if (who === "staff" && !staff) return fail(403, `Only ${srv.name}'s staff can post there.`);
+    // Muted on this server (Admin → Reports) = can't post on its forum either. Appeals stay open.
+    const muted = !staff && category !== "appeals" ? await env.DB.prepare("SELECT until FROM server_mutes WHERE server_id = ? AND name_key = ? AND (until IS NULL OR until > ?)").bind(srv.id, user.name.toLowerCase(), now()).first<{ until: number | null }>() : null;
+    if (muted) return fail(403, `You're muted on ${srv.name}${muted.until ? ` until ${new Date(muted.until).toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}. You can still post an appeal.`);
+  } else if (category === "announcements" && !(await canModerate(env, user, null))) return fail(403, "Pick a server you run to post an announcement.");
   const pid = id();
   await env.DB.prepare("INSERT INTO posts (id, user_id, server, server_id, category, text, images, attach, poll, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(pid, user.id, srv?.name ?? "", srv?.id ?? null, category, text, JSON.stringify(images), attach, poll.length ? JSON.stringify(poll) : null, now()).run();
