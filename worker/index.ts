@@ -110,8 +110,8 @@ async function bannedAmong(env: Env, names: string[], serverId?: string) {
 
 async function startSession(env: Env, req: Request, user: User) {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
-  await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(token, user.id, now(), now() + SESSION_DAYS * 86400_000).run();
+  await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at, ua) VALUES (?, ?, ?, ?, ?)")
+    .bind(token, user.id, now(), now() + SESSION_DAYS * 86400_000, (req.headers.get("user-agent") ?? "").slice(0, 200)).run();
   return json({ user }, 200, { "set-cookie": sessionCookie(token, SESSION_DAYS * 86400, req) });
 }
 
@@ -214,6 +214,21 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     }
   }
 
+  // Your signed-in devices (Settings → Connected). Ids are a hash of the session, never the token itself.
+  if (path === "/auth/sessions" && method === "GET") {
+    const denied = needUser(); if (denied) return denied;
+    const mine = cookie(req, "pm_session") ?? "";
+    const { results } = await env.DB.prepare("SELECT token, created_at, expires_at, ua FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY created_at DESC LIMIT 30").bind(user!.id, now())
+      .all<{ token: string; created_at: number; expires_at: number; ua: string | null }>();
+    return json({ sessions: await Promise.all(results.map(async (x) => ({ id: (await sha256(x.token)).slice(0, 24), createdAt: x.created_at, expiresAt: x.expires_at, ua: x.ua ?? "", current: x.token === mine }))) });
+  }
+  const sesDel = path.match(/^\/auth\/sessions\/([0-9a-f]{24})$/);
+  if (sesDel && method === "DELETE") {
+    const denied = needUser(); if (denied) return denied;
+    const { results } = await env.DB.prepare("SELECT token FROM sessions WHERE user_id = ?").bind(user!.id).all<{ token: string }>();
+    for (const x of results) if ((await sha256(x.token)).startsWith(sesDel[1])) await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(x.token).run();
+    return json({ ok: true });
+  }
   // Forum posts (network-wide; a server's forum is the same posts filtered to that server).
   if (path === "/posts" && method === "GET") return listPosts(env, user, url);
   if (path === "/posts" && method === "POST") {
@@ -1280,8 +1295,8 @@ async function discordFinish(req: Request, env: Env, url: URL, code: string, nex
   }
   if (await banMessage(env, user.id)) return backTo(url, `/logins?error=banned`, [clear]);
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
-  await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
-    .bind(token, user.id, now(), now() + SESSION_DAYS * 86400_000).run();
+  await env.DB.prepare("INSERT INTO sessions (token, user_id, created_at, expires_at, ua) VALUES (?, ?, ?, ?, ?)")
+    .bind(token, user.id, now(), now() + SESSION_DAYS * 86400_000, (req.headers.get("user-agent") ?? "").slice(0, 200)).run();
   return backTo(url, next !== "/" ? next : "/network", [clear, sessionCookie(token, SESSION_DAYS * 86400, req)]);
 }
 

@@ -34,7 +34,7 @@ export default function ServerSeasons({ examples }: { examples: ReactNode }) {
               <div style={{display: "flex", justifyContent: "space-between", fontSize: "12px", color: "#8E8E96"}}><span>{p.left}</span><span>{p.right}</span></div>
             </div>
             <div style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px"}}>
-              <Link style={{...btn, background: "#19191C", color: "#EDEDEF", fontWeight: "500"}} to="/boards">{"Leaderboard"}</Link>
+              <Link style={{...btn, background: "#19191C", color: "#EDEDEF", fontWeight: "500"}} to={`/server/${s.slug}`}>{"Leaderboard"}</Link>
               <Link style={{...btn, background: "#4F5BEA", color: "#FFF", fontWeight: "600"}} to={`/server/${s.slug}`}>{s.status === "Live" ? "Join server" : "View server"}</Link>
             </div>
           </div>

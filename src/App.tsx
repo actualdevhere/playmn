@@ -31,10 +31,10 @@ function AdminGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function MyProfile() {
+function MyProfile({ tab }: { tab?: string }) {
   const { user, loaded } = useSession();
   if (!loaded) return null;
-  return <Navigate to={user ? `/u/${user.name}` : loginPath("/identity")} replace />;
+  return <Navigate to={user ? `/u/${user.name}${tab ? `?tab=${tab}` : ""}` : loginPath("/identity")} replace />;
 }
 
 const Feed = lazy(() => import("./screens/PlaymnFeed"));
@@ -86,13 +86,15 @@ export default function App() {
             <Route path="/composer" element={<Feed />} />
             <Route path="/p/:id" element={<PostPage />} />
             <Route path="/post" element={<Navigate to="/feed" replace />} />
+            <Route path="/boards" element={<Navigate to="/tiers" replace />} />
+            <Route path="/profile-overview" element={<MyProfile tab="minecraft" />} />
             <Route path="/server/:slug" element={<ServerPage />} />
             <Route path="/u/:name" element={<ProfilePage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="/server/:slug/store" element={<StorePage />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/identity" element={<MyProfile />} />
-            {routes.filter((r) => r.layout === "network" && r.path !== "/post").map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+            {routes.filter((r) => r.layout === "network" && !["/post", "/boards", "/profile-overview"].includes(r.path)).map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
           </Route>
           <Route element={<OwnerLayout />}>
             <Route path="/owner/store" element={<ToServerAdmin page="store"><OwnerStore /></ToServerAdmin>} />

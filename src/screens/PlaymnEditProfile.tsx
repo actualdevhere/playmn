@@ -9,11 +9,7 @@ const BTN: CSSProperties = {height: "44px", padding: "0 18px", borderRadius: "10
 const FIELD: CSSProperties = {minHeight: "42px", boxSizing: "border-box", borderRadius: "10px", background: "#0A0A0B", border: "1px solid #2A2A2F", display: "flex", alignItems: "center", gap: "8px", fontSize: "14px", color: "#EDEDEF", fontFamily: "inherit", outline: "0", width: "100%"};
 const SKIN_AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
 const COLORS = ["#1E2A4A", "#2A1E3F", "#1F3A2B", "#3A2A1A", "#2A2A2F"];
-const GAMES = [
-  { name: "Doxism", icon: "/blob/9130d44192929807f92dd0fed5064ee3.png", meta: "Minecraft · HT2 Sword" },
-  { name: "Paradoxism", icon: "/blob/5b4e19ebb532835b569040e73f630be5.png", meta: "CS2 · Steam" },
-  { name: "ItsParadoxism", icon: "/blob/b1f9280946821278c498b7c5fabf817c.png", meta: "Roblox · Linked" },
-];
+const MC_ICON = "/blob/9130d44192929807f92dd0fed5064ee3.png";
 const TOGGLES = [
   ["showOnline", "Show when I'm online", "Friends see which game and server"],
   ["showHistory", "Show name history", "Previously known as, on your profile"],
@@ -23,12 +19,12 @@ type Profile = {
   name: string; handle: string; bio: string; banner: string | null; bannerColor: string; avatar: string;
   featured: string; links: Record<"YouTube" | "Twitch" | "TikTok", string>; showOnline: boolean; showHistory: boolean;
 };
-// The design's profile.
+// A new account starts blank; your Playmn name fills the name and handle (below).
 const DEFAULT: Profile = {
-  name: "ActualDev", handle: "actualdev", bio: "Building Playmn. Sword main, bad at Crystal.",
+  name: "", handle: "", bio: "",
   // "" = automatic: your Discord avatar/banner if you have them, otherwise the defaults.
-  banner: "", bannerColor: COLORS[0], avatar: "", featured: "Doxism",
-  links: { YouTube: "youtube.com/@actualdev", Twitch: "", TikTok: "" }, showOnline: true, showHistory: true,
+  banner: "", bannerColor: COLORS[0], avatar: "", featured: "",
+  links: { YouTube: "", Twitch: "", TikTok: "" }, showOnline: true, showHistory: true,
 };
 
 export default function PlaymnEditProfile() {
@@ -38,7 +34,11 @@ export default function PlaymnEditProfile() {
   const bannerFile = useRef<HTMLInputElement>(null);
   const avatarFile = useRef<HTMLInputElement>(null);
   const { user } = useSession();
-  const game = GAMES.find((g) => g.name === d.featured) ?? GAMES[0];
+  // Game profiles: your Minecraft name (other games aren't linkable yet).
+  const GAMES = [{ name: user?.name ?? "", icon: MC_ICON, meta: "Minecraft" }];
+  const game = GAMES[0];
+  // Blank profile: start from your Playmn name.
+  useEffect(() => { if (user && !saved.name) { const start = { ...saved, name: user.name, handle: user.name.toLowerCase().replace(/[^a-z0-9_]/g, ""), featured: user.name }; setD((x) => (x.name ? x : start)); } }, [user, saved]);
   // What actually shows: your choice, else Discord's picture, else the default.
   const avatarSrc = d.avatar || user?.avatar || SKIN_AVATAR;
   const bannerSrc = d.banner === null ? null : d.banner || user?.banner || DEFAULT_BANNER;

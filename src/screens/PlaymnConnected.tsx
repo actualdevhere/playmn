@@ -1,20 +1,18 @@
 // Connected apps and signed-in devices. Rebuilt from the generated design page with its exact styles.
-import type { CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { logOut } from "../lib/session";
-import { useStored } from "../lib/store";
+import { api } from "../lib/api";
 
 const BTN: CSSProperties = {height: "44px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "500", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer"};
-const APPS = [
-  { id: "khaan-clan", name: "Khaan Clan", scopes: "Name, tiers, servers", when: "Today" },
-  { id: "cubiq-store", name: "Cubiq store", scopes: "Name, skin", when: "Nov 20" },
-  { id: "ranked-bot", name: "Ranked Bot (Discord)", scopes: "Tiers, send messages", when: "Nov 2" },
-];
-const DEVICES = [
-  { id: "cubiq", name: "Cubiq · Minecraft", detail: "IP 202.x · Ulaanbaatar", status: "Remembered · 24 days left" },
-  { id: "khaan", name: "Khaan PvP · Minecraft", detail: "IP 202.x · Ulaanbaatar", status: "Remembered · 9 days left" },
-  { id: "this", name: "Chrome · Windows", detail: "This device", status: "Signed in" },
-];
+type Session = { id: string; createdAt: number; expiresAt: number; ua: string; current: boolean };
+/** "Chrome · Windows" from a user-agent string. */
+function device(ua: string) {
+  const browser = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : ua ? "Browser" : "Unknown browser";
+  const os = /iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+  return [browser, os].filter(Boolean).join(" · ");
+}
+const day = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
 function Row({ title, detail, meta, action, onAction }: { title: string; detail: string; meta: string; action: string; onAction: () => void }) {
   return (
@@ -24,24 +22,22 @@ function Row({ title, detail, meta, action, onAction }: { title: string; detail:
 
 export default function PlaymnConnected() {
   const navigate = useNavigate();
-  const [removed, setRemoved] = useStored<string[]>("account:apps-removed", []);
-  const [signedOut, setSignedOut] = useStored<string[]>("account:devices-signed-out", []);
-  const signOut = (id: string) => {
-    if (id === "this") { logOut().then(() => navigate("/logins")); return; }
-    setSignedOut([...signedOut, id]);
+  const [sessions, setSessions] = useState<Session[] | null>(null);
+  const load = () => api<{ sessions: Session[] }>("/auth/sessions").then((r) => setSessions(r.sessions)).catch(() => setSessions([]));
+  useEffect(() => { load(); }, []);
+  const signOut = (x: Session) => {
+    if (x.current) { logOut().then(() => navigate("/logins")); return; }
+    api(`/auth/sessions/${x.id}`, { method: "DELETE" }).then(load).catch(() => {});
   };
-  const signOutEverywhere = () => { setSignedOut(DEVICES.map((d) => d.id)); logOut(true).then(() => navigate("/logins")); };
+  const signOutEverywhere = () => { logOut(true).then(() => navigate("/logins")); };
 
   return (
     <>
       <div style={{display: "flex", flexDirection: "column", gap: "40px", paddingTop: "16px"}}><section style={{paddingTop: "24px", display: "flex", gap: "48px"}}><div style={{width: "200px", flex: "none", display: "flex", flexDirection: "column", gap: "4px"}}><Link style={{height: "38px", padding: "0 12px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", background: "transparent", color: "#8E8E96", textDecoration: "none"}} to="/edit-profile">{"Profile"}</Link><Link style={{height: "38px", padding: "0 12px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", background: "transparent", color: "#8E8E96", textDecoration: "none"}} to="/link-game">{"Game profiles"}</Link><Link style={{height: "38px", padding: "0 12px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", background: "transparent", color: "#8E8E96", textDecoration: "none"}} to="/skin">{"Skin"}</Link><Link style={{height: "38px", padding: "0 12px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", background: "transparent", color: "#8E8E96", textDecoration: "none"}} to="/security">{"Login & security"}</Link><Link style={{height: "38px", padding: "0 12px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", background: "#19191C", color: "#EDEDEF", textDecoration: "none"}} to="/connected">{"Connected apps"}</Link><Link style={{height: "38px", padding: "0 12px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", background: "transparent", color: "#8E8E96", textDecoration: "none"}} to="/notifs">{"Notifications"}</Link><Link style={{height: "38px", padding: "0 12px", borderRadius: "10px", display: "flex", alignItems: "center", fontSize: "14px", background: "transparent", color: "#8E8E96", textDecoration: "none"}} to="/trust">{"Account standing"}</Link></div><div style={{flex: "1", maxWidth: "760px"}}><div style={{fontSize: "26px", fontWeight: "800"}}>{"Connected apps"}</div><div style={{fontSize: "16px", fontWeight: "600", margin: "24px 0 4px"}}>{"Apps using Sign in with Playmn"}</div>
-      {APPS.filter((x) => !removed.includes(x.id)).map((x) => (
-        <Row key={x.id} title={x.name} detail={x.scopes} meta={x.when} action="Remove" onAction={() => setRemoved([...removed, x.id])} />
-      ))}
-      {APPS.every((x) => removed.includes(x.id)) && <div style={{padding: "16px 0", borderTop: "1px solid #19191C", fontSize: "13px", color: "#8E8E96"}}>No apps can use your Playmn account.</div>}
+      <div style={{padding: "16px 0", borderTop: "1px solid #19191C", fontSize: "13px", color: "#8E8E96"}}>{"No apps can use your Playmn account. Apps you sign in to with Playmn will show here."}</div>
       <div style={{fontSize: "16px", fontWeight: "600", margin: "32px 0 4px"}}>{"Signed-in devices and servers"}</div>
-      {DEVICES.filter((d) => !signedOut.includes(d.id)).map((d) => (
-        <Row key={d.id} title={d.name} detail={d.detail} meta={d.status} action="Sign out" onAction={() => signOut(d.id)} />
+      {sessions?.map((x) => (
+        <Row key={x.id} title={device(x.ua)} detail={x.current ? "This device" : `Signed in ${day(x.createdAt)}`} meta={x.current ? "Signed in" : `Until ${day(x.expiresAt)}`} action="Sign out" onAction={() => signOut(x)} />
       ))}
       <div style={{marginTop: "16px"}}><button type="button" onClick={signOutEverywhere} style={BTN}>{"Sign out everywhere"}</button></div></div></section></div>{" "}
     </>
