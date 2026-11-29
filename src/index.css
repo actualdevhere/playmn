@@ -252,3 +252,4 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   .page-enter .forum-side > div { display: none !important; }
   .page-enter .forum-right { order: 3; }
 }
+@media (max-width: 600px) { .composer-bar { padding: 8px 12px !important; } .composer-bar > button:last-child { margin-left: auto; } }
