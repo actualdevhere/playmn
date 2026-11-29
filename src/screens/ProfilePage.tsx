@@ -1,6 +1,7 @@
 // A player's public Playmn profile (/u/<name>), in the design's Playmn ID styles.
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { MODES, TIER_COLOR, tierNumber } from "../data/ranked";
 import { ago } from "../data/posts";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
@@ -12,6 +13,8 @@ type Profile = {
   servers: { name: string; slug: string; logo: string | null; accent: string; role: string }[];
   posts: { id: string; server: string; text: string; at: number }[]; postCount: number; you: boolean;
   achievements?: { name: string; description: string; icon: string; server: string; slug: string; earnedAt: number; rarity: number }[];
+  ranked?: { mode: string; rating: number; peak: number; wins: number; losses: number; tier: string }[];
+  played?: { name: string; slug: string; logo: string | null; accent: string; hours: number; seen: number }[];
 };
 
 const btn = {height: "44px", padding: "0 18px", borderRadius: "10px", background: "#19191C", color: "#EDEDEF", fontSize: "14px", fontWeight: "500", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px"} as const;
@@ -24,6 +27,9 @@ export default function ProfilePage() {
   const { name = "" } = useParams();
   const [p, setP] = useState<Profile | null>(null);
   const [missing, setMissing] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "minecraft" ? "minecraft" : "overview";
+  const tabStyle = (on: boolean) => ({height: "34px", padding: "0 14px", borderRadius: "8px", display: "flex", alignItems: "center", gap: "8px", fontSize: "14px", textDecoration: "none", background: on ? "#222226" : "transparent", color: on ? "#EDEDEF" : "#8E8E96", border: "0", cursor: "pointer", fontFamily: "inherit", flex: "none"} as const);
   useEffect(() => {
     setP(null); setMissing(false);
     api<{ profile: Profile }>(`/users/${encodeURIComponent(name)}`).then((r) => setP(r.profile)).catch(() => setMissing(true));
@@ -61,7 +67,50 @@ export default function ProfilePage() {
           : <Link style={{...btn, background: "#4F5BEA", color: "#FFF", fontWeight: "600"}} to={`/messages?to=${encodeURIComponent(p.name)}`}>Message</Link>}
       </div>
 
-      <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 360px", gap: "48px"}}>
+      <div role="tablist" style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "10px", background: "#121214", alignSelf: "flex-start", width: "max-content", maxWidth: "100%", overflowX: "auto", margin: "0 0 24px"}}>
+        <button type="button" role="tab" aria-selected={tab === "overview"} onClick={() => setParams({}, { replace: true })} style={tabStyle(tab === "overview")}>{"Overview"}</button>
+        <button type="button" role="tab" aria-selected={tab === "minecraft"} onClick={() => setParams({ tab: "minecraft" }, { replace: true })} style={tabStyle(tab === "minecraft")}>{`Minecraft · ${p.name}`}</button>
+      </div>
+      {tab === "minecraft" && <div style={{display: "flex", flexDirection: "column", gap: "32px"}}>
+        <div><div style={{fontSize: "16px", fontWeight: "600", marginBottom: "10px"}}>{"Tiers"}</div>
+          {(p.ranked?.length ?? 0) === 0 ? <div style={{...row, color: "#8E8E96"}}>{p.you ? "Play ranked on a ranked server to get your tiers." : "No ranked games yet."}</div>
+            : <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: "0 24px"}}>{p.ranked!.map((x) => {
+              const c = TIER_COLOR[tierNumber(x.tier) - 1] ?? "#8E8E96";
+              return <Link key={x.mode} to={`/ranked?mode=${x.mode}`} title={`${x.wins}W ${x.losses}L · peak ${x.peak}`} style={{display: "flex", alignItems: "center", gap: "10px", padding: "12px 0", borderTop: "1px solid #19191C", color: "#EDEDEF", textDecoration: "none"}}>
+                <img src={MODES.find((m) => m.id === x.mode)?.icon ?? MODES[0].icon} alt="" aria-hidden="true" width="26" height="26" style={{width: "26px", height: "26px", flex: "none", imageRendering: "pixelated"}} />
+                <div style={{flex: "1"}}><div style={{fontSize: "13px"}}>{x.mode}</div><div style={{fontSize: "12px", color: "#8E8E96", fontFamily: "'JetBrains Mono', ui-monospace, monospace"}}>{x.rating.toLocaleString("en-US")}</div></div>
+                <span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: `${c}26`, color: c, fontSize: "11px", fontWeight: "800", fontFamily: "'JetBrains Mono', ui-monospace, monospace", display: "inline-flex", alignItems: "center"}}>{x.tier}</span>
+              </Link>; })}</div>}
+        </div>
+        <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 1fr", gap: "48px", alignItems: "start"}}>
+          <div>
+          {(
+
+            <section>
+              <div style={heading}>Achievements</div>
+              {(p.achievements?.length ?? 0) === 0 && <div style={{...row, color: "#8E8E96"}}>{"No achievements yet."}</div>}
+              <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "8px", paddingTop: "10px", borderTop: "1px solid #19191C"}}>{(p.achievements ?? []).map((a) => (
+                <Link key={a.name + a.slug} to={`/server/${a.slug}`} title={`${a.description} · earned ${new Date(a.earnedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`}
+                  style={{display: "flex", alignItems: "center", gap: "10px", padding: "10px 12px", borderRadius: "12px", background: "#121214", color: "#EDEDEF", textDecoration: "none"}}>
+                  <img src={ACH_ICON[a.icon] ?? ACH_ICON.star} alt="" width="28" height="28" style={{imageRendering: "pixelated", flex: "none"}} />
+                  <span style={{flex: "1", minWidth: "0"}}><div style={{fontSize: "14px", fontWeight: "600", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{a.name}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{a.server}</div></span>
+                  <span style={{fontSize: "11px", color: a.rarity <= 5 ? "#F59E0B" : "#8E8E96"}}>{`${a.rarity}%`}</span>
+                </Link>))}</div>
+            </section>
+          )}
+          </div>
+          <div><div style={heading}>{"Servers"}</div>
+            {(p.played?.length ?? 0) === 0 && <div style={{...row, color: "#8E8E96"}}>{"No playtime on Playmn servers yet."}</div>}
+            {p.played?.map((sv) => <Link key={sv.slug} to={`/server/${sv.slug}`} style={{display: "flex", alignItems: "center", gap: "12px", padding: "14px 0", borderTop: "1px solid #19191C", fontSize: "14px", color: "#EDEDEF", textDecoration: "none"}}>
+              {sv.logo ? <img src={sv.logo} alt="" width="30" height="30" style={{width: "30px", height: "30px", flex: "none", objectFit: "contain"}} /> : <span style={{width: "30px", height: "30px", flex: "none", borderRadius: "6px", background: sv.accent, fontWeight: "800", display: "flex", alignItems: "center", justifyContent: "center"}}>{sv.name[0].toUpperCase()}</span>}
+              <span style={{flex: "1", minWidth: "0", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{sv.name}</span>
+              <span style={{color: "#8E8E96", fontSize: "13px"}}>{`seen ${ago(sv.seen)}`}</span>
+              <span style={{width: "70px", textAlign: "right", fontFamily: "'JetBrains Mono', ui-monospace, monospace", color: "#8E8E96"}}>{`${sv.hours} h`}</span>
+            </Link>)}
+          </div>
+        </div>
+      </div>}
+      {tab === "overview" && <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 360px", gap: "48px"}}>
         <div style={{display: "flex", flexDirection: "column", gap: "32px"}}>
           <section>
             <div style={heading}>About</div>
@@ -81,18 +130,6 @@ export default function ProfilePage() {
               </Link>
             ))}
           </section>
-          {(p.achievements?.length ?? 0) > 0 && (
-            <section>
-              <div style={heading}>Achievements</div>
-              <div style={{display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: "8px", paddingTop: "10px", borderTop: "1px solid #19191C"}}>{p.achievements!.map((a) => (
-                <Link key={a.name + a.slug} to={`/server/${a.slug}`} title={`${a.description} · earned ${new Date(a.earnedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`}
-                  style={{display: "flex", alignItems: "center", gap: "10px", padding: "10px 12px", borderRadius: "12px", background: "#121214", color: "#EDEDEF", textDecoration: "none"}}>
-                  <img src={ACH_ICON[a.icon] ?? ACH_ICON.star} alt="" width="28" height="28" style={{imageRendering: "pixelated", flex: "none"}} />
-                  <span style={{flex: "1", minWidth: "0"}}><div style={{fontSize: "14px", fontWeight: "600", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>{a.name}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{a.server}</div></span>
-                  <span style={{fontSize: "11px", color: a.rarity <= 5 ? "#F59E0B" : "#8E8E96"}}>{`${a.rarity}%`}</span>
-                </Link>))}</div>
-            </section>
-          )}
           <section>
             <div style={heading}>Recent posts</div>
             {p.posts.length === 0 && <div style={{...row, color: "#8E8E96"}}>No posts yet.</div>}
@@ -112,7 +149,7 @@ export default function ProfilePage() {
           <div style={row}><span>Discord</span><span style={{color: "#8E8E96"}}>{p.discord ? `${p.discord} ✓` : "Not linked"}</span></div>
           <div style={row}><span>Member since</span><span style={{color: "#8E8E96"}}>{joined}</span></div>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

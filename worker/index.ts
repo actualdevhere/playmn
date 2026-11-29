@@ -979,6 +979,12 @@ async function publicProfile(env: Env, name: string, viewer: User | null) {
     env.DB.prepare("SELECT id, server, text, created_at AS at FROM posts WHERE user_id = ? ORDER BY created_at DESC LIMIT 5").bind(u.id).all<{ id: string; server: string; text: string; at: number }>(),
   ]);
   const postCount = await env.DB.prepare("SELECT COUNT(*) AS n FROM posts WHERE user_id = ?").bind(u.id).first<{ n: number }>();
+  // Minecraft tab: ranked tiers per mode, and servers this name plays on (playtime reported by the plugin).
+  const [ranked, played] = await Promise.all([
+    env.DB.prepare("SELECT mode, rating, peak, wins, losses FROM ranked_ratings WHERE name_key = ? ORDER BY rating DESC").bind(u.name.toLowerCase()).all<{ mode: string; rating: number; peak: number; wins: number; losses: number }>(),
+    env.DB.prepare(`SELECT s.name, s.slug, s.logo, s.accent, ps.playtime, ps.updated_at AS seen FROM player_stats ps JOIN servers s ON s.id = ps.server_id
+      WHERE lower(ps.name) = ? AND s.hidden = 0 AND s.suspended_at IS NULL ORDER BY ps.playtime DESC LIMIT 12`).bind(u.name.toLowerCase()).all<{ name: string; slug: string; logo: string | null; accent: string; playtime: number; seen: number }>(),
+  ]);
   const online = p.showOnline !== false && !!u.seen && now() - u.seen < 15 * 60_000;
   return json({ profile: {
     name: u.name,
@@ -998,6 +1004,8 @@ async function publicProfile(env: Env, name: string, viewer: User | null) {
     ],
     posts: posts.results,
     postCount: postCount?.n ?? 0,
+    ranked: ranked.results.map((x) => ({ ...x, tier: tierOf(x.rating) })),
+    played: played.results.map((x) => ({ ...x, hours: Math.round(x.playtime / 3600) })),
     achievements: await profileAchievements(env, u.name),
     you: viewer?.id === u.id,
   } });
