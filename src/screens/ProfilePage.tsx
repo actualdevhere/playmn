@@ -97,9 +97,9 @@ export default function ProfilePage() {
             <div style={heading}>Recent posts</div>
             {p.posts.length === 0 && <div style={{...row, color: "#8E8E96"}}>No posts yet.</div>}
             {p.posts.map((post) => (
-              <Link key={post.id} to="/feed" style={{display: "block", padding: "14px 0", borderTop: "1px solid #19191C", color: "#EDEDEF", textDecoration: "none"}}>
+              <Link key={post.id} to={`/p/${post.id}`} style={{display: "block", padding: "14px 0", borderTop: "1px solid #19191C", color: "#EDEDEF", textDecoration: "none"}}>
                 <div style={{fontSize: "14px", lineHeight: "1.5", overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical"}}>{post.text || "Shared a post"}</div>
-                <div style={{marginTop: "4px", fontSize: "12px", color: "#8E8E96"}}>{post.server} · {ago(post.at)}</div>
+                <div style={{marginTop: "4px", fontSize: "12px", color: "#8E8E96"}}>{[post.server, ago(post.at)].filter(Boolean).join(" · ")}</div>
               </Link>
             ))}
           </section>

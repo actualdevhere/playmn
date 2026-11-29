@@ -1,58 +1,78 @@
-// Forum post with replies. Started from the generated design page; keeps its exact styles.
+// One forum post with its replies (/p/<id>), in the design's post-page styles.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { PostCard } from "../components/post-card";
 import { ReportButton } from "../components/report-button";
-import { ago, type ApiReply } from "../data/posts";
+import { Reaction } from "../components/social";
+import { ago, type ApiPost, type ApiReply } from "../data/posts";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
 import { loginPath, useSession } from "../lib/session";
-import { Reaction, ShareButton } from "../components/social";
-import { TierBadge } from "../components/tier-badge";
-import { useStored } from "../lib/store";
 
 const PLAIN: CSSProperties = { border: "0", background: "transparent", padding: "0", color: "inherit", font: "inherit", cursor: "pointer" };
+const pix = (src: string) => <img alt="" aria-hidden="true" height="14" src={src} style={{width: "14px", height: "14px", flex: "none", imageRendering: "pixelated"}} width="14" />;
 
-/** A reply from the API, in the design's reply style. */
-function MyReply({ r, onDelete }: { r: ApiReply; onDelete: () => void }) {
+function Reply({ r, onDelete, onReply }: { r: ApiReply; onDelete: () => void; onReply: () => void }) {
   return (
     <div style={{display: "flex", gap: "12px", padding: "16px 0", background: "transparent", borderRadius: "0", borderTop: "1px solid #222226"}}>
-      <img alt="" height="32" src={avatar(r.avatar).src} style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", ...avatar(r.avatar).style}} width="32" />
-      <div style={{flex: "1", display: "flex", flexDirection: "column", gap: "8px"}}>
-        <div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}><Link to={`/u/${r.author}`} style={{color: "inherit", textDecoration: "none"}}>{r.author}</Link>{r.mine && <TierBadge tier="LT2" />}<span style={{fontSize: "12px", fontWeight: "400", color: "#8E8E96"}}>{ago(r.at)}</span><span style={{flex: "1"}} /></div>
-        <div style={{fontSize: "14px", lineHeight: "1.5", color: "#C9C9D1", whiteSpace: "pre-wrap"}}>{r.text}</div>
-        <div style={{display: "flex", gap: "14px", fontSize: "12px", color: "#8E8E96"}}>{r.mine ? <button type="button" onClick={onDelete} style={PLAIN}>Delete</button> : <ReportButton kind="reply" id={r.id} style={{fontSize: "12px"}} />}</div>
+      <Link to={`/u/${r.author}`} style={{display: "flex", alignSelf: "flex-start"}}><img alt="" height="32" src={avatar(r.avatar).src} style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", ...avatar(r.avatar).style}} width="32" /></Link>
+      <div style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "8px"}}>
+        <div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}><Link to={`/u/${r.author}`} style={{color: "inherit", textDecoration: "none"}}>{r.author}</Link><span style={{fontSize: "12px", fontWeight: "400", color: "#8E8E96"}}>{ago(r.at)}</span><span style={{flex: "1"}} /></div>
+        <div style={{fontSize: "14px", lineHeight: "1.5", color: "#C9C9D1", whiteSpace: "pre-wrap", overflowWrap: "anywhere"}}>{r.text}</div>
+        <div style={{display: "flex", alignItems: "center", gap: "14px", fontSize: "12px", color: "#8E8E96"}}>
+          <Reaction inline id={`${r.id}:diamond`} base={0} label="Diamond" icon={pix("/blob/18abe6a5f97f1a13a3b879dd38224ed7.png")} style={{display: "flex", alignItems: "center", gap: "5px", fontSize: "12px", color: "#8E8E96"}} />
+          <button type="button" onClick={onReply} style={PLAIN}>{"Reply"}</button>
+          {r.mine ? <button type="button" onClick={onDelete} style={PLAIN}>{"Delete"}</button> : <ReportButton kind="reply" id={r.id} style={{fontSize: "12px"}} />}
+        </div>
       </div>
     </div>
   );
 }
 
 export default function PlaymnPost() {
+  const { id = "" } = useParams();
   const navigate = useNavigate();
   const { user } = useSession();
-  const [mine, setMine] = useState<ApiReply[]>([]);
-  useEffect(() => { api<{ replies: ApiReply[] }>("/replies?post=help-post").then((r) => setMine(r.replies)).catch(() => {}); }, [user]);
-  const [helpful, setHelpful] = useStored("helpful:help-post:steve2", false);
+  const [post, setPost] = useState<ApiPost | null | undefined>(undefined);
+  const [replies, setReplies] = useState<ApiReply[]>([]);
   const [draft, setDraft] = useState("");
+  const [err, setErr] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  const replyCount = 3 + mine.length;
-  const replyTo = (name: string) => {
-    setDraft(`@${name} `);
-    input.current?.focus();
-  };
+  useEffect(() => {
+    api<{ post: ApiPost }>(`/posts/${id}`).then((r) => { setPost(r.post); document.title = `${r.post.text.split("\n")[0].slice(0, 60) || "Post"} · Playmn`; }).catch(() => setPost(null));
+    api<{ replies: ApiReply[] }>(`/replies?post=${encodeURIComponent(id)}`).then((r) => setReplies(r.replies)).catch(() => {});
+  }, [id, user]);
+  if (post === undefined) return <div aria-busy="true" style={{minHeight: "60vh"}} />;
+  if (post === null) return <div style={{maxWidth: "880px", padding: "60px 0", textAlign: "center", color: "#8E8E96"}}><div style={{fontSize: "20px", color: "#EDEDEF", fontWeight: "700", marginBottom: "10px"}}>{"This post isn't here"}</div>{"It was deleted, or the link is wrong. "}<Link to="/feed">{"Back to the forum"}</Link></div>;
   const send = () => {
-    if (!draft.trim()) return;
-    if (!user) { navigate(loginPath()); return; }
     const text = draft.trim();
-    setDraft("");
-    api<{ reply: ApiReply }>("/replies", { body: { post: "help-post", text } })
-      .then((r) => setMine((m) => [...m, r.reply]))
-      .catch(() => setDraft(text));
+    if (!text) return;
+    if (!user) { navigate(loginPath(`/p/${id}`)); return; }
+    setDraft(""); setErr("");
+    api<{ reply: ApiReply }>("/replies", { body: { post: id, text } })
+      .then((r) => { setReplies((m) => [...m, r.reply]); setPost((p) => (p ? { ...p, replies: p.replies + 1 } : p)); })
+      .catch((e: Error) => { setDraft(text); setErr(e.message); });
   };
-
+  const n = replies.length;
   return (
-
-    <>
-      <div style={{maxWidth: "880px", paddingTop: "16px"}}><div style={{display: "flex", flexDirection: "column", gap: "0"}}><article style={{padding: "16px 0", background: "transparent", display: "flex", flexDirection: "column", gap: "14px", borderRadius: "0", borderTop: "1px solid #222226"}}><div style={{display: "flex", alignItems: "center", gap: "10px"}}><img alt="" height="36" src="/blob/b10fc9c45160663da0fe5cef7fd93fa4.png" style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="36" /><div style={{flex: "1", minWidth: "0"}}><div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}>{"Steve11"}<span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#4F5BEA26", color: "#4F5BEA", fontSize: "11px", fontWeight: "800", fontFamily: "'JetBrains Mono', ui-monospace, monospace", display: "inline-flex", alignItems: "center"}}>{"LT4"}</span></div><div style={{marginTop: "3px", display: "flex", alignItems: "center", gap: "6px", fontSize: "12px", color: "#8E8E96"}}><span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#222226", fontSize: "11px", fontWeight: "600", color: "#8E8E96", display: "inline-flex", alignItems: "center", gap: "5px"}}>{"Khaan PvP"}</span><span>{"3h"}</span></div></div><svg aria-hidden="true" fill="#8E8E96" height="16" style={{color: "#8E8E96", flex: "none"}} viewBox="0 0 24 24" width="16"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.6" /></svg></div><div style={{display: "flex", alignItems: "center", gap: "8px"}}><span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#222226", fontSize: "11px", fontWeight: "600", color: "#8E8E96", display: "inline-flex", alignItems: "center", gap: "5px"}}>{"Help"}</span></div><div style={{fontSize: "17px", fontWeight: "700", lineHeight: "1.35"}}>{"How do I stop getting combo'd in Sword?"}</div><div style={{fontSize: "14px", lineHeight: "1.55", color: "#C9C9D1"}}>{"I keep losing to HT3s once they land 3 hits. Any tips on spacing or which way to strafe?"}</div><div style={{display: "flex", alignItems: "center", gap: "6px"}}><Reaction id="help-post:diamond" base={12} mineAtStart label="Diamond" icon={<img alt="" aria-hidden="true" height="16" src="/blob/18abe6a5f97f1a13a3b879dd38224ed7.png" style={{width: "16px", height: "16px", flex: "none", imageRendering: "pixelated"}} width="16" />} style={{height: "32px", padding: "0 10px", borderRadius: "16px", background: "#19191C", boxShadow: "inset 0 0 0 1px #4F5BEA", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px"}} /><Reaction id="help-post:emerald" base={2} label="Emerald" icon={<img alt="" aria-hidden="true" height="16" src="/blob/8b3c323b014d8b39af1e561a07f6c100.png" style={{width: "16px", height: "16px", flex: "none", imageRendering: "pixelated"}} width="16" />} style={{height: "32px", padding: "0 10px", borderRadius: "16px", background: "#19191C", display: "flex", alignItems: "center", gap: "6px", fontSize: "13px"}} /><span style={{width: "32px", height: "32px", borderRadius: "16px", background: "#19191C", display: "flex", alignItems: "center", justifyContent: "center"}}><svg aria-hidden="true" fill="#8E8E96" height="14" style={{color: "#8E8E96", flex: "none"}} viewBox="0 0 24 24" width="14"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="3" /></svg></span><span style={{flex: "1"}} /><span style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "#8E8E96"}}><svg aria-hidden="true" fill="#8E8E96" height="15" style={{color: "#8E8E96", flex: "none"}} viewBox="0 0 24 24" width="15"><path d="M5 4h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7l-5 4v-4H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" /></svg>{replyCount}</span><ShareButton path="/post" style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "#8E8E96", marginLeft: "12px"}} icon={<svg aria-hidden="true" fill="#8E8E96" height="15" style={{color: "#8E8E96", flex: "none"}} viewBox="0 0 24 24" width="15"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.3-3.3a4.5 4.5 0 0 0-6.4-6.4l-1 1" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2.8" /><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3.3 3.3a4.5 4.5 0 0 0 6.4 6.4l1-1" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="2.8" /></svg>} /></div></article><div style={{fontSize: "15px", fontWeight: "600"}}>{replyCount} {replyCount === 1 ? "reply" : "replies"}</div><div style={{display: "flex", flexDirection: "column", gap: "0"}}><div style={{display: "flex", gap: "12px", padding: "16px 0", background: "transparent", borderRadius: "0", borderTop: "1px solid #222226"}}><img alt="" height="32" src="/blob/b10fc9c45160663da0fe5cef7fd93fa4.png" style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="32" /><div style={{flex: "1", display: "flex", flexDirection: "column", gap: "8px"}}><div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}>{"Steve"}<span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#F59E0B26", color: "#F59E0B", fontSize: "11px", fontWeight: "800", fontFamily: "'JetBrains Mono', ui-monospace, monospace", display: "inline-flex", alignItems: "center"}}>{"HT1"}</span><span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#222226", fontSize: "11px", fontWeight: "600", color: "#8E8E96", display: "inline-flex", alignItems: "center", gap: "5px"}}>{"Khaan PvP"}</span><span style={{fontSize: "12px", fontWeight: "400", color: "#8E8E96"}}>{"1h"}</span><span style={{flex: "1"}} /><span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#4ADE8022", color: "#4ADE80", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>{"Helpful answer"}</span></div><div style={{fontSize: "14px", lineHeight: "1.5", color: "#C9C9D1"}}>{"Stop sprinting straight back. W-tap as they hit you, then strafe toward their off-hand side. Watch my clip from the Cup final, 0:18."}</div><div style={{display: "flex", gap: "14px", fontSize: "12px", color: "#8E8E96"}}><Reaction inline id="help-reply-1:diamond" base={34} label="Diamond" icon={<img alt="" aria-hidden="true" height="14" src="/blob/18abe6a5f97f1a13a3b879dd38224ed7.png" style={{width: "14px", height: "14px", flex: "none", imageRendering: "pixelated"}} width="14" />} style={{display: "flex", alignItems: "center", gap: "4px"}} /><button type="button" onClick={() => replyTo("Steve")} style={PLAIN}>{"Reply"}</button></div></div></div><div style={{display: "flex", gap: "12px", marginLeft: "48px", padding: "16px 0", background: "transparent", borderRadius: "0", borderTop: "1px solid #222226"}}><img alt="" height="32" src="/blob/b10fc9c45160663da0fe5cef7fd93fa4.png" style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="32" /><div style={{flex: "1", display: "flex", flexDirection: "column", gap: "8px"}}><div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}>{"Steve11"}<span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#4F5BEA26", color: "#4F5BEA", fontSize: "11px", fontWeight: "800", fontFamily: "'JetBrains Mono', ui-monospace, monospace", display: "inline-flex", alignItems: "center"}}>{"LT4"}</span><span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#222226", fontSize: "11px", fontWeight: "600", color: "#8E8E96", display: "inline-flex", alignItems: "center", gap: "5px"}}>{"Khaan PvP"}</span><span style={{fontSize: "12px", fontWeight: "400", color: "#8E8E96"}}>{"1h"}</span><span style={{flex: "1"}} /></div><div style={{fontSize: "14px", lineHeight: "1.5", color: "#C9C9D1"}}>{"This worked, won 3–1 against an HT3 right after. Thanks!"}</div><div style={{display: "flex", gap: "14px", fontSize: "12px", color: "#8E8E96"}}><Reaction inline id="help-reply-2:diamond" base={8} label="Diamond" icon={<img alt="" aria-hidden="true" height="14" src="/blob/18abe6a5f97f1a13a3b879dd38224ed7.png" style={{width: "14px", height: "14px", flex: "none", imageRendering: "pixelated"}} width="14" />} style={{display: "flex", alignItems: "center", gap: "4px"}} /><button type="button" onClick={() => replyTo("Steve11")} style={PLAIN}>{"Reply"}</button></div></div></div><div style={{display: "flex", gap: "12px", padding: "16px 0", background: "transparent", borderRadius: "0", borderTop: "1px solid #222226"}}><img alt="" height="32" src="/blob/b10fc9c45160663da0fe5cef7fd93fa4.png" style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} width="32" /><div style={{flex: "1", display: "flex", flexDirection: "column", gap: "8px"}}><div style={{display: "flex", alignItems: "center", gap: "6px", fontSize: "14px", fontWeight: "600"}}>{"Steve2"}<span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#A1A1AA26", color: "#A1A1AA", fontSize: "11px", fontWeight: "800", fontFamily: "'JetBrains Mono', ui-monospace, monospace", display: "inline-flex", alignItems: "center"}}>{"HT2"}</span><span style={{height: "22px", padding: "0 8px", borderRadius: "6px", background: "#222226", fontSize: "11px", fontWeight: "600", color: "#8E8E96", display: "inline-flex", alignItems: "center", gap: "5px"}}><img alt="Cubiq logo" height="12" src="/blob/1e0fdea943a96f6d38a96275ae9d67fd.png" style={{width: "12px", height: "12px", flex: "none", objectFit: "contain"}} width="12" />{"Cubiq"}</span><span style={{fontSize: "12px", fontWeight: "400", color: "#8E8E96"}}>{"1h"}</span><span style={{flex: "1"}} />{helpful && <span style={{height: "24px", padding: "0 10px", borderRadius: "12px", background: "#4ADE8022", color: "#4ADE80", fontSize: "12px", fontWeight: "600", display: "inline-flex", alignItems: "center"}}>{"Helpful answer"}</span>}</div><div style={{fontSize: "14px", lineHeight: "1.5", color: "#C9C9D1"}}>{"Also turn your FOV down to 70–80 for Sword, it makes reach easier to judge."}</div><div style={{display: "flex", gap: "14px", fontSize: "12px", color: "#8E8E96"}}><Reaction inline id="help-reply-3:diamond" base={11} label="Diamond" icon={<img alt="" aria-hidden="true" height="14" src="/blob/18abe6a5f97f1a13a3b879dd38224ed7.png" style={{width: "14px", height: "14px", flex: "none", imageRendering: "pixelated"}} width="14" />} style={{display: "flex", alignItems: "center", gap: "4px"}} /><button type="button" onClick={() => replyTo("Steve2")} style={PLAIN}>{"Reply"}</button><button type="button" aria-pressed={helpful} onClick={() => setHelpful(!helpful)} style={PLAIN}>{helpful ? "Unmark helpful" : "Mark helpful"}</button></div></div></div>{mine.map((r) => <MyReply key={r.id} r={r} onDelete={() => { setMine(mine.filter((x) => x.id !== r.id)); api(`/replies/${r.id}`, { method: "DELETE" }).catch(() => {}); }} />)}</div><div style={{padding: "14px 0", background: "transparent", display: "flex", alignItems: "center", gap: "12px", borderRadius: "0", borderTop: "1px solid #222226"}}><img alt="" height="32" src={avatar(user?.avatar).src} style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", ...avatar(user?.avatar).style}} width="32" /><input ref={input} className="design-input" aria-label="Write a reply" placeholder="Write a reply… use @ to mention" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") send(); }} style={{flex: "1", height: "42px", padding: "0 14px", borderRadius: "12px", background: "#0A0A0B", display: "flex", alignItems: "center", fontSize: "14px", color: "#EDEDEF", border: "0", outline: "0", fontFamily: "inherit", minWidth: "0"}} /><button type="button" onClick={send} disabled={!draft.trim()} style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer"}}>{"Reply"}</button></div></div></div>{" "}
-    </>
+    <div style={{maxWidth: "880px", paddingTop: "16px"}}>
+      <div style={{display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#8E8E96", paddingBottom: "8px"}}>
+        <Link to={post.server ? `/s/${post.server.slug}/forum` : "/feed"} style={{color: "#8E8E96", textDecoration: "none"}}>{`← ${post.server ? `${post.server.name} forum` : "Forum"}`}</Link>
+      </div>
+      <div style={{display: "flex", flexDirection: "column", gap: "0"}}>
+        <PostCard p={post} full onChange={setPost} onDelete={() => navigate(post.server ? `/s/${post.server.slug}/forum` : "/feed")} />
+        <div style={{fontSize: "15px", fontWeight: "600", padding: "8px 0 4px"}}>{`${n} ${n === 1 ? "reply" : "replies"}`}</div>
+        <div style={{display: "flex", flexDirection: "column", gap: "0"}}>
+          {replies.map((r) => <Reply key={r.id} r={r} onReply={() => { setDraft(`@${r.author} `); input.current?.focus(); }} onDelete={() => { setReplies(replies.filter((x) => x.id !== r.id)); api(`/replies/${r.id}`, { method: "DELETE" }).catch(() => {}); }} />)}
+        </div>
+        {post.locked ? <div style={{padding: "16px 0", borderTop: "1px solid #222226", fontSize: "14px", color: "#8E8E96"}}>{"🔒 This thread is locked. No new replies."}</div>
+          : <div style={{padding: "14px 0", background: "transparent", display: "flex", alignItems: "center", gap: "12px", borderRadius: "0", borderTop: "1px solid #222226"}}>
+            <img alt="" height="32" src={avatar(user?.avatar).src} style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", ...avatar(user?.avatar).style}} width="32" />
+            <input ref={input} className="design-input" aria-label="Write a reply" placeholder={user ? "Write a reply… use @ to mention" : "Log in to reply"} value={draft} maxLength={2000} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") send(); }} style={{flex: "1", height: "42px", padding: "0 14px", borderRadius: "12px", background: "#0A0A0B", display: "flex", alignItems: "center", fontSize: "14px", color: "#EDEDEF", border: "0", outline: "0", fontFamily: "inherit", minWidth: "0"}} />
+            <button type="button" onClick={send} disabled={!draft.trim()} style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer", opacity: draft.trim() ? 1 : 0.5, flex: "none"}}>{"Reply"}</button>
+          </div>}
+        {err && <div role="alert" style={{fontSize: "13px", color: "#FF8A5B"}}>{err}</div>}
+      </div>
+    </div>
   );
 }

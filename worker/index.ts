@@ -214,31 +214,56 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     }
   }
 
-  // Posts
-  if (path === "/posts" && method === "GET") {
-    const { results } = await env.DB.prepare(
-      "SELECT p.id, p.server, p.text, p.images, p.attach, p.created_at AS at, u.name AS author, u.discord_id, u.discord_avatar, p.user_id = ? AS mine FROM posts p JOIN users u ON u.id = p.user_id ORDER BY p.created_at DESC LIMIT 50",
-    ).bind(user?.id ?? "").all<{ images: string; mine: number; discord_id: string | null; discord_avatar: string | null }>();
-    return json({ posts: results.map(({ discord_id, discord_avatar, ...p }) => ({ ...p, images: JSON.parse(p.images), mine: !!p.mine, avatar: avatarOf({ discord_id, discord_avatar }) })) });
-  }
+  // Forum posts (network-wide; a server's forum is the same posts filtered to that server).
+  if (path === "/posts" && method === "GET") return listPosts(env, user, url);
   if (path === "/posts" && method === "POST") {
     const denied = needUser() ?? await mutedFail(env, user!); if (denied) return denied;
-    const b = await body<{ server?: string; text?: string; images?: string[]; attach?: string | null }>(req);
-    const text = (b?.text ?? "").trim().slice(0, 2000);
-    const images = Array.isArray(b?.images) ? b!.images.filter((s) => typeof s === "string" && s.startsWith("/")).slice(0, 4) : [];
-    const attach = ["match", "lfg", "poll"].includes(b?.attach ?? "") ? b!.attach : null;
-    if (!text && !images.length && !attach) return fail(400, "Write something first.");
-    const me = await env.DB.prepare("SELECT discord_id, discord_avatar FROM users WHERE id = ?").bind(user!.id).first<{ discord_id: string | null; discord_avatar: string | null }>();
-    const post = { id: id(), server: (b?.server ?? "Cubiq").slice(0, 40), text, images, attach, at: now(), author: user!.name, mine: true, avatar: me ? avatarOf(me) : null };
-    await env.DB.prepare("INSERT INTO posts (id, user_id, server, text, images, attach, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .bind(post.id, user!.id, post.server, text, JSON.stringify(images), attach, post.at).run();
-    await notifyMentions(env, user!, text, `post on ${post.server}`, "/feed");
-    return json({ post }, 201);
+    return createPost(req, env, user!);
+  }
+  if (path === "/posts/servers" && method === "GET") return forumServers(env, user);
+  if (path === "/uploads" && method === "POST") {
+    const denied = needUser() ?? await mutedFail(env, user!); if (denied) return denied;
+    const b = await body<{ image?: string }>(req);
+    const img = String(b?.image ?? "");
+    if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img)) return fail(400, "That isn't an image.");
+    if (img.length > 700_000) return fail(413, "That picture is too big. Try a smaller one.");
+    const recent = await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE user_id = ? AND created_at > ?").bind(user!.id, now() - 3600e3).first<{ n: number }>();
+    if ((recent?.n ?? 0) >= 40) return fail(429, "That's a lot of pictures this hour. Try again later.");
+    const uid = id();
+    await env.DB.prepare("INSERT INTO uploads (id, user_id, data, created_at) VALUES (?, ?, ?, ?)").bind(uid, user!.id, img, now()).run();
+    return json({ url: `/api/img/${uid}.jpg` }, 201);
+  }
+  const imgm = path.match(/^\/img\/([\w-]{8,40})\.jpg$/);
+  if (imgm && method === "GET") {
+    const r = await env.DB.prepare("SELECT data FROM uploads WHERE id = ?").bind(imgm[1]).first<{ data: string }>();
+    const m = r?.data.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    if (!m) return fail(404, "No picture.");
+    return new Response(Uint8Array.from(atob(m[2]), (c) => c.charCodeAt(0)), { headers: { "content-type": m[1], "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff" } });
+  }
+  const onePost = path.match(/^\/posts\/([\w-]+)$/);
+  if (onePost && method === "GET") {
+    const [post] = await postRows(env, user, "p.id = ?", [onePost[1]], 1);
+    return post ? json({ post }) : fail(404, "This post was deleted or never existed.");
+  }
+  if (onePost && method === "PATCH") {
+    const denied = needUser(); if (denied) return denied;
+    const row = await env.DB.prepare("SELECT server_id FROM posts WHERE id = ?").bind(onePost[1]).first<{ server_id: string | null }>();
+    if (!row) return fail(404, "Post not found.");
+    if (!(await canModerate(env, user!, row.server_id))) return fail(403, "Only this server's staff can do that.");
+    const b = await body<{ pinned?: boolean; locked?: boolean }>(req);
+    if (typeof b?.pinned === "boolean") await env.DB.prepare("UPDATE posts SET pinned_at = ? WHERE id = ?").bind(b.pinned ? now() : null, onePost[1]).run();
+    if (typeof b?.locked === "boolean") await env.DB.prepare("UPDATE posts SET locked_at = ? WHERE id = ?").bind(b.locked ? now() : null, onePost[1]).run();
+    const [post] = await postRows(env, user, "p.id = ?", [onePost[1]], 1);
+    return json({ post });
   }
   const postId = path.match(/^\/posts\/([\w-]+)$/);
   if (postId && method === "DELETE") {
     const denied = needUser(); if (denied) return denied;
-    await env.DB.prepare("DELETE FROM posts WHERE id = ? AND user_id = ?").bind(postId[1], user!.id).run();
+    const row = await env.DB.prepare("SELECT user_id, server_id FROM posts WHERE id = ?").bind(postId[1]).first<{ user_id: string; server_id: string | null }>();
+    if (!row) return json({ ok: true });
+    if (row.user_id !== user!.id && !(await canModerate(env, user!, row.server_id))) return fail(403, "You can only delete your own posts.");
+    await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(postId[1]).run();
+    await env.DB.prepare("DELETE FROM replies WHERE post_key = ?").bind(postId[1]).run();
     return json({ ok: true });
   }
 
@@ -255,12 +280,14 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const b = await body<{ post?: string; text?: string }>(req);
     const text = (b?.text ?? "").trim().slice(0, 2000);
     if (!b?.post || !text) return fail(400, "Write a reply first.");
+    const locked = await env.DB.prepare("SELECT locked_at FROM posts WHERE id = ?").bind(b.post).first<{ locked_at: number | null }>();
+    if (locked?.locked_at) return fail(403, "This thread is locked.");
     const me = await env.DB.prepare("SELECT discord_id, discord_avatar FROM users WHERE id = ?").bind(user!.id).first<{ discord_id: string | null; discord_avatar: string | null }>();
     const reply = { id: id(), text, at: now(), author: user!.name, mine: true, avatar: me ? avatarOf(me) : null };
     await env.DB.prepare("INSERT INTO replies (id, post_key, user_id, text, created_at) VALUES (?, ?, ?, ?, ?)")
       .bind(reply.id, b.post.slice(0, 80), user!.id, text, reply.at).run();
     const author = await postAuthor(env, b.post);
-    const link = author ? "/feed" : "/post";
+    const link = author ? `/p/${b.post}` : "/feed";
     await notify(env, author?.user_id, user!.id, { category: "Forum", title: `${user!.name} replied to your post`, detail: `"${text.slice(0, 80)}"`, link });
     await notifyMentions(env, user!, text, "a reply", link, [author?.user_id]);
     return json({ reply }, 201);
@@ -292,7 +319,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const [postKey, kind = "diamond"] = b.target.split(":");
       const author = await postAuthor(env, postKey);
       if (author) await notify(env, author.user_id, user!.id, {
-        category: "Forum", title: `${user!.name} reacted ${kind} to your post`, detail: author.text ? `"${author.text.slice(0, 80)}"` : "", link: "/feed",
+        category: "Forum", title: `${user!.name} reacted ${kind} to your post`, detail: author.text ? `"${author.text.slice(0, 80)}"` : "", link: `/p/${postKey}`,
         dedupe: `reaction:${b.target}:${user!.id}`,
       });
     }
@@ -307,6 +334,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       const denied = needUser(); if (denied) return denied;
       const b = await body<{ option?: string }>(req);
       if (!b?.option) return fail(400, "Pick an option.");
+      // A post's poll only takes its own options.
+      const own = await env.DB.prepare("SELECT poll FROM posts WHERE id = ?").bind(poll[1]).first<{ poll: string | null }>();
+      if (own && (!own.poll || !(JSON.parse(own.poll) as string[]).includes(b.option))) return fail(400, "That isn't one of the options.");
       await env.DB.prepare("INSERT INTO poll_votes (poll_id, user_id, option) VALUES (?, ?, ?) ON CONFLICT(poll_id, user_id) DO UPDATE SET option = excluded.option")
         .bind(poll[1], user!.id, b.option.slice(0, 60)).run();
     }
@@ -753,6 +783,102 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
 
   return fail(404, "Not found.");
+}
+
+// ---------- Forum ----------
+
+const CATEGORIES = ["general", "announcements", "builds", "help", "suggestions", "lfg", "appeals"];
+type PostOut = {
+  id: string; text: string; images: string[]; attach: string | null; at: number; author: string; avatar: string | null; mine: boolean;
+  server: { name: string; slug: string; logo: string | null; accent: string } | null; category: string; pinned: boolean; locked: boolean;
+  poll: string[] | null; replies: number; reactions: number; canModerate: boolean;
+};
+
+/** Owner, the server's team (all-servers or this one), or a Playmn super-admin. No server = super-admin only. */
+async function canModerate(env: Env, user: User, serverId: string | null) {
+  const admin = await env.DB.prepare("SELECT is_admin FROM users WHERE id = ?").bind(user.id).first<{ is_admin: number }>();
+  if (admin?.is_admin) return true;
+  if (!serverId) return false;
+  const r = await env.DB.prepare(`SELECT 1 FROM servers s WHERE s.id = ?1 AND (s.owner_id = ?2 OR EXISTS (SELECT 1 FROM team_members t WHERE t.owner_id = s.owner_id AND t.user_id = ?2 AND (t.server_id IS NULL OR t.server_id = s.id)))`).bind(serverId, user.id).first();
+  return !!r;
+}
+
+async function postRows(env: Env, user: User | null, where: string, binds: unknown[], limit: number, order = "p.created_at DESC"): Promise<PostOut[]> {
+  const { results } = await env.DB.prepare(`SELECT p.id, p.text, p.images, p.attach, p.created_at AS at, p.category, p.pinned_at, p.locked_at, p.poll, p.server_id,
+      u.name AS author, u.discord_id, u.discord_avatar, p.user_id = ? AS mine, s.name AS s_name, s.slug AS s_slug, s.logo AS s_logo, s.accent AS s_accent,
+      (SELECT COUNT(*) FROM replies r WHERE r.post_key = p.id) AS replies,
+      (SELECT COUNT(*) FROM reactions x WHERE x.target LIKE p.id || ':%') AS reactions
+    FROM posts p JOIN users u ON u.id = p.user_id LEFT JOIN servers s ON s.id = p.server_id
+    WHERE ${where} ORDER BY ${order} LIMIT ${limit}`).bind(user?.id ?? "", ...binds).all<Record<string, unknown>>();
+  const isAdmin = user ? !!(await env.DB.prepare("SELECT is_admin FROM users WHERE id = ?").bind(user.id).first<{ is_admin: number }>())?.is_admin : false;
+  const modOf = new Map<string, boolean>();
+  if (user && !isAdmin) {
+    for (const sid of new Set(results.map((r) => r.server_id).filter(Boolean) as string[])) modOf.set(sid, await canModerate(env, user, sid));
+  }
+  return results.map((r) => ({
+    id: String(r.id), text: String(r.text), images: JSON.parse(String(r.images ?? "[]")), attach: (r.attach as string | null) ?? null, at: Number(r.at),
+    author: String(r.author), avatar: avatarOf({ discord_id: r.discord_id as string | null, discord_avatar: r.discord_avatar as string | null }), mine: !!r.mine,
+    server: r.s_slug ? { name: String(r.s_name), slug: String(r.s_slug), logo: (r.s_logo as string | null) ?? null, accent: String(r.s_accent) } : null,
+    category: String(r.category ?? "general"), pinned: !!r.pinned_at, locked: !!r.locked_at,
+    poll: (() => { try { return r.poll ? (JSON.parse(String(r.poll)) as string[]) : null; } catch { return null; } })(),
+    replies: Number(r.replies), reactions: Number(r.reactions), canModerate: isAdmin || (!!r.server_id && !!modOf.get(String(r.server_id))),
+  }));
+}
+
+/** GET /posts?server=<slug>&category=&sort=new|trending|following&before=<ms> — pinned posts first on the first page. */
+async function listPosts(env: Env, user: User | null, url: URL) {
+  const where: string[] = ["1 = 1"]; const binds: unknown[] = [];
+  const slug = url.searchParams.get("server");
+  if (slug) { where.push("s.slug = ?"); binds.push(slug); }
+  const cat = url.searchParams.get("category");
+  if (cat && CATEGORIES.includes(cat)) { where.push("p.category = ?"); binds.push(cat); }
+  const sort = url.searchParams.get("sort") ?? "new";
+  if (sort === "following") {
+    if (!user) return json({ posts: [], more: false });
+    // Servers you own, staff on, or have posted in.
+    where.push(`p.server_id IN (SELECT id FROM servers WHERE owner_id = ?1x UNION SELECT COALESCE(t.server_id, s2.id) FROM team_members t JOIN servers s2 ON s2.owner_id = t.owner_id WHERE t.user_id = ?1x UNION SELECT server_id FROM posts WHERE user_id = ?1x AND server_id IS NOT NULL)`.replaceAll("?1x", "?"));
+    binds.push(user.id, user.id, user.id);
+  }
+  const before = Number(url.searchParams.get("before")) || 0;
+  if (before) { where.push("p.created_at < ?"); binds.push(before); }
+  if (sort === "trending") { where.push("p.created_at > ?"); binds.push(now() - 7 * 864e5); }
+  // For you: engagement, fading with age (a day-old post needs ~13 more points than a new one).
+  if (sort === "foryou") { where.push("p.created_at > ?"); binds.push(now() - 30 * 864e5); }
+  const order = sort === "foryou" ? `(replies * 2 + reactions + 1) * 1.0 / ((${now()} - p.created_at) / 3600000.0 + 2) DESC` : sort === "trending" ? "(replies * 2 + reactions) DESC, p.created_at DESC" : (!before && slug ? "p.pinned_at IS NULL, p.pinned_at DESC, p.created_at DESC" : "p.created_at DESC");
+  const posts = await postRows(env, user, where.join(" AND "), binds, 21, order);
+  return json({ posts: posts.slice(0, 20), more: posts.length > 20 });
+}
+
+async function createPost(req: Request, env: Env, user: User) {
+  const b = await body<{ server?: string | null; category?: string; text?: string; images?: string[]; attach?: string | null; poll?: string[] }>(req);
+  const text = (b?.text ?? "").trim().slice(0, 2000);
+  const images = Array.isArray(b?.images) ? b!.images.filter((s) => typeof s === "string" && /^\/(api\/img\/[\w-]+\.jpg|blob\/[0-9a-f]{32}\.(png|jpg))$/.test(s)).slice(0, 4) : [];
+  const attach = ["match", "lfg", "poll"].includes(b?.attach ?? "") ? b!.attach! : null;
+  const poll = attach === "poll" ? (Array.isArray(b?.poll) ? b!.poll.map((o) => String(o).trim().slice(0, 60)).filter(Boolean) : []) : [];
+  if (attach === "poll" && (poll.length < 2 || poll.length > 4 || new Set(poll.map((o) => o.toLowerCase())).size !== poll.length)) return fail(400, "A poll needs 2 to 4 different options.");
+  if (!text && !images.length) return fail(400, "Write something first.");
+  let category = CATEGORIES.includes(b?.category ?? "") ? b!.category! : attach === "lfg" ? "lfg" : "general";
+  const srv = b?.server ? await env.DB.prepare("SELECT id, name, owner_id FROM servers WHERE slug = ? AND suspended_at IS NULL").bind(b.server).first<{ id: string; name: string; owner_id: string }>() : null;
+  if (b?.server && !srv) return fail(404, "That server isn't on Playmn.");
+  if (category === "announcements" && !(await canModerate(env, user, srv?.id ?? null))) return fail(403, srv ? `Only ${srv.name}'s staff can post announcements.` : "Pick a server you run to post an announcement.");
+  if (category === "appeals" && !srv) category = "general";
+  const pid = id();
+  await env.DB.prepare("INSERT INTO posts (id, user_id, server, server_id, category, text, images, attach, poll, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(pid, user.id, srv?.name ?? "", srv?.id ?? null, category, text, JSON.stringify(images), attach, poll.length ? JSON.stringify(poll) : null, now()).run();
+  await notifyMentions(env, user, text, srv ? `post on ${srv.name}` : "a post", `/p/${pid}`);
+  const [post] = await postRows(env, user, "p.id = ?", [pid], 1);
+  return json({ post }, 201);
+}
+
+/** Sidebar: servers you're part of, then servers with the most posts this month. */
+async function forumServers(env: Env, user: User | null) {
+  const mine = user ? (await env.DB.prepare(`SELECT DISTINCT s.name, s.slug, s.logo, s.accent FROM servers s WHERE s.suspended_at IS NULL AND (s.owner_id = ?1
+      OR s.id IN (SELECT COALESCE(t.server_id, s2.id) FROM team_members t JOIN servers s2 ON s2.owner_id = t.owner_id WHERE t.user_id = ?1)
+      OR s.id IN (SELECT server_id FROM posts WHERE user_id = ?1)) LIMIT 8`).bind(user.id).all<{ name: string; slug: string; logo: string | null; accent: string }>()).results : [];
+  const { results: active } = await env.DB.prepare(`SELECT s.name, s.slug, s.logo, s.accent, COUNT(*) AS n FROM posts p JOIN servers s ON s.id = p.server_id
+    WHERE p.created_at > ? AND s.suspended_at IS NULL GROUP BY s.id ORDER BY n DESC LIMIT 8`).bind(now() - 30 * 864e5).all<{ name: string; slug: string; logo: string | null; accent: string }>();
+  const seen = new Set(mine.map((m) => m.slug));
+  return json({ mine, active: active.filter((a) => !seen.has(a.slug)).map(({ name, slug, logo, accent }) => ({ name, slug, logo, accent })) });
 }
 
 // ---------- Public profiles ----------

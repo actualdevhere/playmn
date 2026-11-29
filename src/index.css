@@ -243,3 +243,12 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .in-admin > main > :first-child { min-height: 64px; box-sizing: border-box; align-items: center !important; }
 .in-admin [style*="font-size: 26px"] { font-size: 18px !important; font-weight: 600 !important; letter-spacing: 0 !important; }
 .in-admin > main > :first-child img[width="36"] { width: 34px !important; height: 34px !important; }
+
+/* Forum on phones: the sidebar becomes a row of chips above the posts; trending and LFG go below. */
+@media (max-width: 900px) {
+  .page-enter .forum-side { flex-direction: row !important; overflow-x: auto; gap: 4px !important; scrollbar-width: none; margin: 0 -2px; }
+  .page-enter .forum-side::-webkit-scrollbar { display: none; }
+  .page-enter .forum-side > * { flex: none !important; width: auto !important; height: 36px !important; }
+  .page-enter .forum-side > div { display: none !important; }
+  .page-enter .forum-right { order: 3; }
+}
