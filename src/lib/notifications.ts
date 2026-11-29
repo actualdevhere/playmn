@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { NOTIFS } from "../data/notifications";
 import { api } from "./api";
 import { useSession } from "./session";
-import { useStored } from "./store";
 
 // Notifications for the bell and the Notifications page: real ones when signed in,
 // the design's samples (read state in the browser) for visitors.
@@ -30,7 +28,6 @@ const refreshAll = () => listeners.forEach((fn) => fn());
 
 export function useNotifications() {
   const { user } = useSession();
-  const [read, setRead] = useStored<string[]>("notifs:read", []);
   const [real, setReal] = useState<Note[]>([]);
 
   const load = useCallback(() => {
@@ -58,9 +55,10 @@ export function useNotifications() {
     };
   }
   return {
-    items: NOTIFS.map((n): Note => ({ id: n.id, cat: n.cat, title: n.title, detail: n.detail, time: n.time, group: n.group, unread: n.unread && !read.includes(n.id), to: n.to, icon: n.icon })),
-    markRead: (id: string) => { if (!read.includes(id)) setRead([...read, id]); },
-    markAll: () => setRead(NOTIFS.map((n) => n.id)),
+    // Logged out: nothing (the design's sample notifications stay on its own board).
+    items: [] as Note[],
+    markRead: (_id: string) => {},
+    markAll: () => {},
     demo: true,
   };
 }

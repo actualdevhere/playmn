@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { CONVOS } from "../data/messages";
 import { avatar } from "../lib/avatar";
 import { useNotifications } from "../lib/notifications";
 import { loginPath, logOut, useSession } from "../lib/session";
-import { useStored } from "../lib/store";
 import { SuggestList, useSearch } from "../components/user-suggest";
 
 // The Playmn network app frame: the design's page frame and header, shared by every network page.
@@ -125,7 +123,6 @@ function Search() {
 function useUnreadDms() {
   const { user } = useSession();
   const { pathname } = useLocation();
-  const [readIds] = useStored<string[]>("dm:read", []);
   const [real, setReal] = useState(0);
   useEffect(() => {
     if (!user) return;
@@ -136,7 +133,7 @@ function useUnreadDms() {
     window.addEventListener("playmn:dm-unread", onUnread);
     return () => { clearInterval(t); window.removeEventListener("playmn:dm-unread", onUnread); };
   }, [user, pathname]);
-  return user ? real : CONVOS.reduce((n, c) => n + (readIds.includes(c.id) ? 0 : c.unread), 0);
+  return user ? real : 0;
 }
 
 export function NetworkHeader() {

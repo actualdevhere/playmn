@@ -1,6 +1,7 @@
 // Notifications list. Rebuilt from the generated design page with the design's exact styles.
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
+import { loginPath, useSession } from "../lib/session";
 
 import { CATS, type Cat } from "../data/notifications";
 import { useNotifications } from "../lib/notifications";
@@ -10,6 +11,8 @@ export default function PlaymnNotifList() {
   const { items, markRead, markAll } = useNotifications();
   const shown = items.filter((n) => cat === "All" || n.cat === cat);
   const unread = items.filter((n) => n.unread).length;
+  const { user, loaded } = useSession();
+  if (loaded && !user) return <Navigate to={loginPath("/notif-list")} replace />;
 
   return (
     <>
