@@ -344,14 +344,15 @@ function PlayersCard({ serverId }: { serverId: string }) {
 function AdminDashboard() {
   const site = useSite();
   const [d, setD] = useState<Dash | null>(null);
-  useEffect(() => { api<Dash>(`/owner/servers/${site.id}/dashboard`).then(setD).catch(() => {}); }, [site.id]);
+  const [loadError, setLoadError] = useState("");
+  useEffect(() => { api<Dash>(`/owner/servers/${site.id}/dashboard`).then(result => { setD(result); setLoadError(""); }).catch((error: Error) => setLoadError(error.message)); }, [site.id]);
   const stat = (k: string, v: string, x: string) => <div style={{padding: "2px 0 2px 16px", boxShadow: "inset 1px 0 0 #1C1C1F"}}><div style={{fontSize: "12px", color: "#8E8E96"}}>{k}</div><div style={{marginTop: "4px", fontSize: "20px", fontWeight: "600"}}>{v}</div><div style={{fontSize: "12px", color: "#8E8E96"}}>{x}</div></div>;
   const head: CSSProperties = {display: "grid", gridTemplateColumns: "1.4fr 1.6fr .8fr .6fr", gap: "16px", padding: "0 20px", height: "44px", alignItems: "center", fontSize: "12px", fontWeight: "600", letterSpacing: ".06em", textTransform: "uppercase", color: "#8E8E96"};
   const row: CSSProperties = {display: "grid", gridTemplateColumns: "1.4fr 1.6fr .8fr .6fr", gap: "16px", alignItems: "center", padding: "0 20px", minHeight: "56px", borderTop: "1px solid #1C1C1F", fontSize: "14px"};
   const outline: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#222226", color: "#EDEDEF", fontSize: "14px", textDecoration: "none", display: "inline-flex", alignItems: "center"};
   return (
     <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column"}}>
-      <AdminHeader title="Dashboard" />
+      <AdminHeader title="Dashboard" />{loadError && <div role="alert" style={{color: "#FF8A5B", padding: "8px 28px"}}>{loadError}</div>}
       <div className="site-pad" style={{padding: "8px 28px 28px", display: "flex", flexDirection: "column", gap: "20px", maxWidth: "1180px", boxSizing: "border-box", width: "100%"}}>
         <div className="stat-grid" style={{display: "grid", gridTemplateColumns: "repeat(4, minmax(0, 1fr))", gap: "16px"}}>
           {stat("Online now", d ? (d.online ? String(d.playersOnline) : "Offline") : "…", d ? `peak ${d.peakToday} today` : "")}
@@ -599,12 +600,12 @@ function AdminForum() {
   const [d, setD] = useState<ForumAdmin | null>(null);
   const [tab, setTab] = useState<"reported" | "categories" | "pinned">("reported");
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const load = useCallback(() => api<ForumAdmin>(`/owner/servers/${site.id}/forum`).then(setD).catch(() => {}), [site.id]);
+  const load = useCallback(() => api<ForumAdmin>(`/owner/servers/${site.id}/forum`).then(setD).catch((error: Error) => setMsg({ text: error.message, ok: false })), [site.id]);
   useEffect(() => { load(); }, [load]);
   const act = (postId: string, action: "keep" | "delete" | "lock") => api(`/owner/servers/${site.id}/forum/reports/${postId}`, { body: { action } }).then(load).catch((e: Error) => setMsg({ text: e.message, ok: false }));
   const mute = (p: ApiPost) => api(`/owner/servers/${site.id}/mutes`, { body: { name: p.author, reason: "Forum", hours: 24 } }).then(() => act(p.id, "keep")).then(() => setMsg({ text: `${p.author} is muted for 1 day (chat in game and this forum).`, ok: true })).catch((e: Error) => setMsg({ text: e.message, ok: false }));
   const setCat = (k: string, v: string) => d && api<{ categories: Record<string, string> }>(`/owner/servers/${site.id}/forum`, { method: "PUT", body: { categories: { ...d.categories, [k]: v } } }).then((r) => { setD({ ...d, categories: r.categories }); setMsg({ text: "Saved.", ok: true }); }).catch((e: Error) => setMsg({ text: e.message, ok: false }));
-  const unpin = (p: ApiPost) => api(`/posts/${p.id}`, { method: "PATCH", body: { pinned: false } }).then(load).catch(() => {});
+  const unpin = (p: ApiPost) => api(`/posts/${p.id}`, { method: "PATCH", body: { pinned: false } }).then(load).catch((error: Error) => setMsg({ text: error.message, ok: false }));
   const seg = (on: boolean): CSSProperties => ({height: "34px", padding: "0 14px", borderRadius: "4px", border: "0", fontSize: "13px", background: on ? "#222226" : "transparent", color: on ? "#EDEDEF" : "#8E8E96", cursor: "pointer", flex: "none"});
   const blue: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#4F5BEA", color: "#FFFFFF", fontSize: "14px", fontWeight: "600", cursor: "pointer"};
   const grey: CSSProperties = {height: "38px", padding: "0 16px", borderRadius: "4px", border: "0", background: "#222226", color: "#EDEDEF", fontSize: "14px", cursor: "pointer"};

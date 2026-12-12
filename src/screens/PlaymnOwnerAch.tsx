@@ -15,11 +15,12 @@ const seg = (on: boolean): CSSProperties => ({flex: "1", height: "36px", borderR
 
 export default function PlaymnOwnerAch() {
   const { user, loaded } = useSession();
+  const [apiError, setApiError] = useState("");
   const { servers, sid, setSid, server } = useOwnerServer();
   const [d, setD] = useState<Data | null>(null);
   const [f, setF] = useState<Form>(blank());
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
-  const load = useCallback(() => { if (sid) api<Data>(`/owner/achievements?server=${sid}`).then(setD).catch(() => {}); }, [sid]);
+  const load = useCallback(() => { if (sid) api<Data>(`/owner/achievements?server=${sid}`).then(result => { setD(result); setApiError(""); }).catch((error: Error) => setApiError(error.message)); }, [sid]);
   useEffect(() => { setD(null); load(); }, [load]);
   if (loaded && !user) return <Navigate to={loginPath()} replace />;
   const set = (p: Partial<Form>) => setF((o) => ({ ...o, ...p }));
@@ -35,6 +36,7 @@ export default function PlaymnOwnerAch() {
 
   return (
     <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
+      {apiError && <div role="alert" style={{color: "#FF8A5B", fontSize: "13px"}}>{apiError}</div>}
       <OwnerHeader title="Stats" servers={servers} sid={sid} setSid={setSid} />
       <div style={{display: "flex", gap: "4px", padding: "4px", borderRadius: "10px", background: "#121214", alignSelf: "flex-start"}}><Link style={{height: "34px", padding: "0 14px", borderRadius: "8px", display: "flex", alignItems: "center", fontSize: "14px", textDecoration: "none", background: "transparent", color: "#8E8E96"}} to="/owner/stats">{"Leaderboards"}</Link><Link style={{height: "34px", padding: "0 14px", borderRadius: "8px", display: "flex", alignItems: "center", fontSize: "14px", textDecoration: "none", background: "#222226", color: "#EDEDEF"}} to="/owner/stats/achievements">{"Achievements"}</Link></div>
       {servers && servers.length === 0 ? <NoServer what="add achievements" /> : d && (

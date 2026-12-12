@@ -39,9 +39,10 @@ export default function PlaymnEventSetup() {
   const [f, setF] = useState<Form>(blank());
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
   const [bracketOf, setBracketOf] = useState<PlaymnEvent | null>(null);
+  const visibleEvents = servers ? events.filter(item => servers.some(server => server.id === item.serverId)) : [];
   const set = (p: Partial<Form>) => setF((o) => ({ ...o, ...p }));
 
-  const load = useCallback(() => api<{ events: PlaymnEvent[] }>("/owner/events").then((r) => setEvents(r.events)).catch(() => {}), []);
+  const load = useCallback(() => api<{ events: PlaymnEvent[] }>("/owner/events").then((r) => setEvents(r.events)).catch((error: Error) => setMsg({ text: error.message, ok: false })), []);
   useEffect(() => {
     if (!user) return;
     load();
@@ -64,8 +65,8 @@ export default function PlaymnEventSetup() {
     req.then(() => { setMsg({ text: publish ? `${f.name.trim()} is published.` : "Draft saved.", ok: true }); setF(blank(f.serverId)); load(); })
       .catch((e: Error) => setMsg({ text: e.message, ok: false }));
   };
-  const end = (e: PlaymnEvent) => { if (confirm(`End ${e.name}?`)) api(`/owner/events/${e.id}/end`, { method: "POST" }).then(load).catch(() => {}); };
-  const remove = (e: PlaymnEvent) => { if (confirm(`Delete ${e.name}? Registrations are removed too.`)) api(`/owner/events/${e.id}`, { method: "DELETE" }).then(() => { if (f.id === e.id) setF(blank(f.serverId)); load(); }).catch(() => {}); };
+  const end = (e: PlaymnEvent) => { if (confirm(`End ${e.name}?`)) api(`/owner/events/${e.id}/end`, { method: "POST" }).then(load).catch((error: Error) => setMsg({ text: error.message, ok: false })); };
+  const remove = (e: PlaymnEvent) => { if (confirm(`Delete ${e.name}? Registrations are removed too.`)) api(`/owner/events/${e.id}`, { method: "DELETE" }).then(() => { if (f.id === e.id) setF(blank(f.serverId)); load(); }).catch((error: Error) => setMsg({ text: error.message, ok: false })); };
   const editingPublished = !!f.id && events.find((e) => e.id === f.id)?.status !== "Draft";
 
   if (servers && servers.length === 0) {
@@ -143,8 +144,8 @@ export default function PlaymnEventSetup() {
           </div>
           <div>
             <div style={{fontSize: "16px", fontWeight: "600", marginBottom: "4px"}}>{"Your events"}</div>
-            {events.length === 0 && <div style={{padding: "14px 0", borderTop: "1px solid #19191C", fontSize: "13px", color: "#8E8E96"}}>No events yet.</div>}
-            {events.map((e) => (
+            {visibleEvents.length === 0 && <div style={{padding: "14px 0", borderTop: "1px solid #19191C", fontSize: "13px", color: "#8E8E96"}}>No events yet.</div>}
+            {visibleEvents.map((e) => (
               <div key={e.id} style={{display: "flex", alignItems: "center", gap: "10px", padding: "14px 0", borderTop: "1px solid #19191C"}}>
                 <button type="button" onClick={() => edit(e)} title="Edit" style={{flex: "1", minWidth: "0", textAlign: "left", background: "transparent", border: "0", padding: "0", color: "#EDEDEF", cursor: "pointer", fontFamily: "inherit"}}>
                   <div style={{fontSize: "14px", fontWeight: "500"}}>{e.name}</div>

@@ -20,15 +20,17 @@ const USE: [keyof Settings, string, string][] = [
 
 export default function PlaymnOwnerSafety() {
   const { user, loaded } = useSession();
+  const [apiError, setApiError] = useState("");
   const { servers, sid, setSid, server } = useOwnerServer();
   const [d, setD] = useState<Data | null>(null);
-  const load = useCallback(() => { if (sid) api<Data>(`/owner/safety?server=${sid}`).then(setD).catch(() => {}); }, [sid]);
+  const load = useCallback(() => { if (sid) api<Data>(`/owner/safety?server=${sid}`).then(result => { setD(result); }).catch((error: Error) => setApiError(error.message)); }, [sid]);
   useEffect(() => { setD(null); load(); }, [load]);
   if (loaded && !user) return <Navigate to={loginPath()} replace />;
-  const set = (k: keyof Settings, v: boolean) => { if (!d) return; setD({ ...d, settings: { ...d.settings, [k]: v } }); api<Data>(`/owner/safety?server=${sid}`, { method: "PUT", body: { [k]: v } }).then(setD).catch(load); };
+  const set = (k: keyof Settings, v: boolean) => { if (!d) return; setD({ ...d, settings: { ...d.settings, [k]: v } }); api<Data>(`/owner/safety?server=${sid}`, { method: "PUT", body: { [k]: v } }).then(setD).catch((error: Error) => { load(); setApiError(error.message); }); };
   const sharing = d ? SHARE.filter(([k]) => d.settings[k]).length : 0;
   return (
     <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
+      {apiError && <div role="alert" style={{color: "#FF8A5B", fontSize: "13px"}}>{apiError}</div>}
       <OwnerHeader title="Safety" servers={servers} sid={sid} setSid={setSid} />
       {servers && servers.length === 0 ? <NoServer what="set up safety" /> : d && (
       <div className="server-cols" style={{display: "grid", gridTemplateColumns: "1fr 320px", gap: "40px", alignItems: "start"}}>

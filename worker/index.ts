@@ -528,6 +528,13 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   // ---------- Owner dashboard: servers ----------
   if (path.startsWith("/owner/")) {
     if (!user) return fail(401, "Sign in first.");
+    if (path === "/owner/summary" && method === "GET") {
+      const totals = await env.DB.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(o.amount), 0) AS revenue
+        FROM store_orders o JOIN servers s ON s.id = o.server_id
+        WHERE s.owner_id = ? AND o.status IN ('paid', 'delivered') AND o.paid_at >= ?`)
+        .bind(user.id, now() - 30 * 86400_000).first<{ orders: number; revenue: number }>();
+      return json({ orders: totals?.orders ?? 0, revenue: totals?.revenue ?? 0 });
+    }
     if (path.startsWith("/owner/team")) return team(req, env, user, path, method);
     if (path.startsWith("/owner/seasons")) return ownerSeasons(req, env, user, path, method);
     if (path.startsWith("/owner/events")) return ownerEvents(req, env, user, path, method);

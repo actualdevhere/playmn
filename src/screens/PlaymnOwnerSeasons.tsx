@@ -27,9 +27,10 @@ export default function PlaymnOwnerSeasons() {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [f, setF] = useState<Form>(blank());
   const [msg, setMsg] = useState<{ text: string; ok: boolean } | null>(null);
+  const visibleSeasons = servers ? seasons.filter(item => servers.some(server => server.id === item.serverId)) : [];
   const set = (p: Partial<Form>) => setF((o) => ({ ...o, ...p }));
 
-  const load = useCallback(() => api<{ seasons: Season[] }>("/owner/seasons").then((r) => setSeasons(r.seasons)).catch(() => {}), []);
+  const load = useCallback(() => api<{ seasons: Season[] }>("/owner/seasons").then((r) => setSeasons(r.seasons)).catch((error: Error) => setMsg({ text: error.message, ok: false })), []);
   useEffect(() => {
     if (!user) return;
     load();
@@ -52,12 +53,12 @@ export default function PlaymnOwnerSeasons() {
     req.then(() => { setMsg({ text: announce ? `${f.name.trim()} is announced.` : "Draft saved.", ok: true }); setF(blank(f.serverId)); load(); })
       .catch((e: Error) => setMsg({ text: e.message, ok: false }));
   };
-  const end = (s: Season) => { if (confirm(`End ${s.name} now?`)) api(`/owner/seasons/${s.id}/end`, { method: "POST" }).then(load).catch(() => {}); };
-  const remove = (s: Season) => { if (confirm(`Delete ${s.name}?`)) api(`/owner/seasons/${s.id}`, { method: "DELETE" }).then(() => { if (f.id === s.id) setF(blank(f.serverId)); load(); }).catch(() => {}); };
+  const end = (s: Season) => { if (confirm(`End ${s.name} now?`)) api(`/owner/seasons/${s.id}/end`, { method: "POST" }).then(load).catch((error: Error) => setMsg({ text: error.message, ok: false })); };
+  const remove = (s: Season) => { if (confirm(`Delete ${s.name}?`)) api(`/owner/seasons/${s.id}`, { method: "DELETE" }).then(() => { if (f.id === s.id) setF(blank(f.serverId)); load(); }).catch((error: Error) => setMsg({ text: error.message, ok: false })); };
 
   const me = avatar(user?.avatar);
   const serverName = servers?.find((s) => s.id === f.serverId)?.name ?? "Your server";
-  const calendar = seasons.filter((s) => s.onCalendar && s.status !== "Ended" && s.status !== "Draft");
+  const calendar = visibleSeasons.filter((s) => s.onCalendar && s.status !== "Ended" && s.status !== "Draft");
 
   return (
     <main style={{flex: "1", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
@@ -110,8 +111,8 @@ export default function PlaymnOwnerSeasons() {
         </form>
         <div className="side-col" style={{width: "340px", flex: "none", maxWidth: "100%"}}>
           <div style={{display: "flex", alignItems: "center", marginBottom: "4px"}}><span style={{flex: "1", fontSize: "16px", fontWeight: "600"}}>{"Your seasons"}</span></div>
-          {seasons.length === 0 && <div style={{padding: "14px 0", borderTop: "1px solid #19191C", fontSize: "13px", color: "#8E8E96"}}>No seasons yet. Plan your first one here.</div>}
-          {seasons.map((s) => (
+          {visibleSeasons.length === 0 && <div style={{padding: "14px 0", borderTop: "1px solid #19191C", fontSize: "13px", color: "#8E8E96"}}>No seasons yet. Plan your first one here.</div>}
+          {visibleSeasons.map((s) => (
             <div key={s.id} style={{display: "flex", alignItems: "center", gap: "12px", padding: "14px 0", borderTop: "1px solid #19191C"}}>
               <button type="button" onClick={() => edit(s)} title="Edit" style={{flex: "1", minWidth: "0", textAlign: "left", background: "transparent", border: "0", padding: "0", color: "#EDEDEF", cursor: "pointer", fontFamily: "inherit"}}>
                 <div style={{fontSize: "14px", fontWeight: "500"}}>{s.name}{servers && servers.length > 1 ? <span style={{color: "#8E8E96", fontWeight: "400"}}> · {s.server}</span> : null}</div>

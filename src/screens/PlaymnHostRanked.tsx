@@ -21,21 +21,28 @@ const EXAMPLES = [
 
 export default function PlaymnHostRanked() {
   const { user, loaded } = useSession();
+  const [apiError, setApiError] = useState("");
   const [servers, setServers] = useState<OwnedServer[] | null>(null);
   const [sid, setSid] = useState("");
   const [d, setD] = useState<{ ranked: boolean; today: number; matches: Match[] } | null>(null);
   const [copied, setCopied] = useState("");
-  const load = useCallback(() => { if (sid) api<{ ranked: boolean; today: number; matches: Match[] }>(`/owner/ranked?server=${sid}`).then(setD).catch(() => {}); }, [sid]);
+  const load = useCallback(() => { if (sid) api<{ ranked: boolean; today: number; matches: Match[] }>(`/owner/ranked?server=${sid}`).then(result => { setD(result); setApiError(""); }).catch((error: Error) => setApiError(error.message)); }, [sid]);
   useEffect(() => { if (user) listServers().then((s) => { setServers(s); setSid((x) => x || s[0]?.id || ""); }).catch(() => setServers([])); }, [user]);
   useEffect(() => { setD(null); load(); }, [load]);
   if (loaded && !user) return <Navigate to={loginPath()} replace />;
-  const toggle = () => d && api<{ ranked: boolean }>(`/owner/ranked?server=${sid}`, { method: "PUT", body: { ranked: !d.ranked } }).then((r) => setD({ ...d, ranked: r.ranked }));
-  const copy = (t: string) => { navigator.clipboard?.writeText(t).catch(() => {}); setCopied(t); setTimeout(() => setCopied(""), 1200); };
+  const toggle = () => d && api<{ ranked: boolean }>(`/owner/ranked?server=${sid}`, { method: "PUT", body: { ranked: !d.ranked } }).then((r) => { setD({ ...d, ranked: r.ranked }); setApiError(""); }).catch((error: Error) => setApiError(error.message));
+  const copy = (t: string) => {
+    if (!navigator.clipboard) { setApiError("Clipboard is unavailable."); return; }
+    navigator.clipboard.writeText(t)
+      .then(() => { setCopied(t); setApiError(""); setTimeout(() => setCopied(""), 1200); })
+      .catch((error: Error) => setApiError(error.message));
+  };
   const flagged = d?.matches.filter((m) => m.status === "flagged").length ?? 0;
   const me = avatar(user?.avatar);
 
   return (
     <main style={{flex: "1", minWidth: "0", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
+      {apiError && <div role="alert" style={{color: "#FF8A5B", fontSize: "13px"}}>{apiError}</div>}
       <div style={{display: "flex", alignItems: "center", gap: "12px"}}><div style={{flex: "1", fontSize: "26px", fontWeight: "700", letterSpacing: "-0.02em"}}>{"Ranked hosting"}</div>
         {servers && servers.length > 1 && <Select aria-label="Server" value={sid} onChange={setSid} options={servers.map((s) => ({ value: s.id, label: s.name }))} style={{...field, width: "200px"}} />}
         <img src={me.src} alt="" width="36" height="36" style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...me.style}} /></div>

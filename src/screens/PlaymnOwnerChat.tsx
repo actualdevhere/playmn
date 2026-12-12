@@ -20,13 +20,14 @@ function Line({ title, hint, children }: { title: string; hint: string; children
 
 export default function PlaymnOwnerChat() {
   const { user, loaded } = useSession();
+  const [apiError, setApiError] = useState("");
   const [servers, setServers] = useState<OwnedServer[] | null>(null);
   const [sid, setSid] = useState("");
   const [s, setS] = useState<Settings | null>(null);
   const [today, setToday] = useState(0);
   const [word, setWord] = useState("");
   const [saved, setSaved] = useState("");
-  const load = useCallback(() => { if (sid) api<{ settings: Settings; today: number }>(`/owner/chat?server=${sid}`).then((r) => { setS(r.settings); setToday(r.today); }).catch(() => {}); }, [sid]);
+  const load = useCallback(() => { if (sid) api<{ settings: Settings; today: number }>(`/owner/chat?server=${sid}`).then((r) => { setS(r.settings); setToday(r.today); }).catch((error: Error) => setApiError(error.message)); }, [sid]);
   useEffect(() => { if (user) listServers().then((x) => { setServers(x); setSid((v) => v || x[0]?.id || ""); }).catch(() => setServers([])); }, [user]);
   useEffect(() => { setS(null); load(); }, [load]);
   if (loaded && !user) return <Navigate to={loginPath()} replace />;
@@ -34,13 +35,14 @@ export default function PlaymnOwnerChat() {
   const update = (patch: Partial<Settings>) => {
     if (!s) return;
     setS({ ...s, ...patch });
-    api<{ settings: Settings }>(`/owner/chat?server=${sid}`, { method: "PUT", body: patch }).then((r) => { setS(r.settings); setSaved("Saved"); setTimeout(() => setSaved(""), 1200); }).catch(() => load());
+    api<{ settings: Settings }>(`/owner/chat?server=${sid}`, { method: "PUT", body: patch }).then((r) => { setS(r.settings); setSaved("Saved"); setTimeout(() => setSaved(""), 1200); }).catch((error: Error) => { load(); setApiError(error.message); });
   };
   const addWord = () => { const w = word.trim().toLowerCase(); if (w && s && !s.words.includes(w)) update({ words: [...s.words, w] }); setWord(""); };
   const me = avatar(user?.avatar);
 
   return (
     <main style={{flex: "1", display: "flex", flexDirection: "column", gap: "18px", padding: "8px 8px 0"}}>
+      {apiError && <div role="alert" style={{color: "#FF8A5B", fontSize: "13px"}}>{apiError}</div>}
       <div style={{display: "flex", alignItems: "center", gap: "12px"}}><div style={{flex: "1", fontSize: "26px", fontWeight: "700", letterSpacing: "-0.02em"}}>{"Chat"}</div>
         {saved && <span role="status" style={{fontSize: "13px", color: "#4ADE80"}}>{saved}</span>}
         {servers && servers.length > 1 && <Select aria-label="Server" value={sid} onChange={setSid} options={servers.map((x) => ({ value: x.id, label: x.name }))} style={{...field, height: "40px", width: "200px"}} />}
