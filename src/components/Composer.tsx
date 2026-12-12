@@ -15,7 +15,7 @@ const removeBtn: CSSProperties = {position: "absolute", top: "8px", right: "8px"
 const pill: CSSProperties = {position: "relative", alignSelf: "flex-start", height: "30px", padding: "0 10px", borderRadius: "15px", background: "#19191C", fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "6px"};
 const field: CSSProperties = {height: "36px", padding: "0 10px", borderRadius: "8px", background: "#222226", border: "0", outline: "0", color: "#EDEDEF", fontSize: "13px", fontFamily: "inherit", minWidth: "0"};
 
-export function Composer({ server: fixedServer, category: startCategory = "general", allowed, startPoll, onClose, onPosted }: { server?: ForumServer; category?: string; allowed?: string[]; startPoll?: boolean; onClose?: () => void; onPosted?: (p: ApiPost) => void }) {
+export function Composer({ server: fixedServer, category: startCategory = "general", allowed, onClose, onPosted }: { server?: ForumServer; category?: string; allowed?: string[]; onClose?: () => void; onPosted?: (p: ApiPost) => void }) {
   const navigate = useNavigate();
   const { user } = useSession();
   const [error, setError] = useState("");
@@ -25,7 +25,7 @@ export function Composer({ server: fixedServer, category: startCategory = "gener
   const [text, setText] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
-  const [attach, setAttach] = useState<Attach>(startPoll ? "poll" : startCategory === "lfg" ? "lfg" : null);
+  const [attach, setAttach] = useState<Attach>(startCategory === "lfg" ? "lfg" : null);
   const [options, setOptions] = useState(["", ""]);
   const [lfg, setLfg] = useState({ mode: "", need: "", when: "" });
   const [busy, setBusy] = useState(false);

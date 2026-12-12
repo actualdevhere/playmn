@@ -1,6 +1,6 @@
 // The forum, in the network feed's design layout (sidebar · posts · trending & LFG).
 // /feed shows every post; a server's forum (/s/<slug>/forum) is the same posts filtered to that server.
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Composer } from "./Composer";
 import { FEED_ICONS } from "./feed-icons";
@@ -30,48 +30,27 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
   const [cat, setCat] = useState<string>("");
   const [filter, setFilter] = useState<ForumServer | null>(null); // network feed: show one server's posts
   const [posts, setPosts] = useState<ApiPost[] | null>(null);
-  const request = useRef(0);
-  const invalidateRequests = useCallback(() => { request.current++; }, []);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
   const [more, setMore] = useState(false);
-  const [compose, setCompose] = useState<{ category: string; poll?: boolean } | null>(null);
+  const [compose, setCompose] = useState<{ category: string } | null>(null);
   const [servers, setServers] = useState<{ mine: ForumServer[]; active: ForumServer[] }>({ mine: [], active: [] });
   const [trending, setTrending] = useState<ApiPost[]>([]);
   const [lfg, setLfg] = useState<ApiPost[]>([]);
   const scope = server ?? filter;
   const q = useCallback((extra: Record<string, string>) => new URLSearchParams({ ...(scope ? { server: scope.slug } : {}), ...extra }).toString(), [scope]);
-  const load = useCallback(async (before?: number) => {
-    const current = ++request.current;
-    setLoading(true);
-    setLoadError(false);
+  const load = useCallback((before?: number) => {
     const params: Record<string, string> = { sort: cat ? "new" : sort };
     if (cat) params.category = cat;
-    if (before !== undefined) params.before = String(before);
-    try {
-      const result = await api<{ posts: ApiPost[]; more: boolean }>(`/posts?${q(params)}`);
-      if (current !== request.current) return;
-      setPosts(existing => before === undefined ? result.posts : [...(existing ?? []), ...result.posts]);
-      setMore(result.more);
-    } catch {
-      if (current === request.current) setLoadError(true);
-    } finally {
-      if (current === request.current) setLoading(false);
-    }
+    if (before) params.before = String(before);
+    api<{ posts: ApiPost[]; more: boolean }>(`/posts?${q(params)}`).then((r) => { setPosts((p) => (before ? [...(p ?? []), ...r.posts] : r.posts)); setMore(r.more); }).catch(() => setPosts([]));
   }, [q, sort, cat]);
-  useEffect(() => {
-    setPosts(null);
-    setMore(false);
-    void load();
-    return invalidateRequests;
-  }, [invalidateRequests, load, user]);
+  useEffect(() => { setPosts(null); load(); }, [load, user]);
   useEffect(() => {
     api<{ posts: ApiPost[] }>(`/posts?${q({ sort: "trending" })}`).then((r) => setTrending(r.posts.filter((p) => p.reactions + p.replies > 0).slice(0, 3))).catch(() => {});
     api<{ posts: ApiPost[] }>(`/posts?${q({ category: "lfg" })}`).then((r) => setLfg(r.posts.filter((p) => Date.now() - p.at < 2 * 864e5).slice(0, 3))).catch(() => {});
   }, [q, user]);
   useEffect(() => { if (!server) api<typeof servers>("/posts/servers").then(setServers).catch(() => {}); }, [server, user]);
-  const open = (category = "general", poll = false) => { if (!user) { navigate(loginPath()); return; } setCompose({ category, poll }); };
-  const showCompose = compose ?? (composeOpen ? { category: "general", poll: false } : null);
+  const open = (category = "general") => { if (!user) { navigate(loginPath()); return; } setCompose({ category }); };
+  const showCompose = compose ?? (composeOpen ? { category: "general" } : null);
   const closeCompose = () => { setCompose(null); onCloseCompose?.(); };
   const update = (p: ApiPost) => setPosts((ps) => ps?.map((x) => (x.id === p.id ? p : x)) ?? ps);
   const remove = (id: string) => setPosts((ps) => ps?.filter((x) => x.id !== id) ?? ps);
@@ -99,7 +78,7 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
         <div style={{padding: "14px 0", display: "flex", alignItems: "center", gap: "12px", borderTop: "1px solid #222226"}}>
           <img alt="" height="36" src={me.src} style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...me.style}} width="36" />
           <button type="button" onClick={() => open(cat || "general")} style={{flex: "1", minWidth: "0", height: "42px", padding: "0 14px", borderRadius: "12px", background: "#0A0A0B", display: "flex", alignItems: "center", fontSize: "14px", color: "#8E8E96", border: "0", cursor: "pointer", fontFamily: "inherit", textAlign: "left", overflow: "hidden", whiteSpace: "nowrap"}}>{scope ? `Post to ${scope.name}…` : "Share something with the network…"}</button>
-          <button type="button" aria-label="New poll" title="Poll" onClick={() => open("general", true)} style={quick}>{FEED_ICONS.Newpoll}</button>
+          <button type="button" aria-label="New poll" title="Poll" onClick={() => open("general")} style={quick}>{FEED_ICONS.Newpoll}</button>
           {canPostIn.includes("lfg") && <button type="button" aria-label="Looking for group" title="LFG" onClick={() => open("lfg")} style={quick}>{FEED_ICONS.Newlfg}</button>}
         </div>
         {server && <div role="tablist" aria-label="Categories" style={{display: "flex", flexWrap: "wrap", gap: "6px", padding: "0 0 14px"}}>
@@ -109,16 +88,13 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
         {!cat && !server && <div role="tablist" style={{display: "flex", gap: "4px", padding: "0 0 12px"}}>{TABS.map(([t, k]) => (
           <button key={k} type="button" role="tab" aria-selected={sort === k} onClick={() => setSort(k)} style={{height: "36px", padding: "0 14px", borderRadius: "10px", fontSize: "14px", display: "flex", alignItems: "center", border: "0", cursor: "pointer", fontFamily: "inherit", background: sort === k ? "#222226" : "transparent", color: sort === k ? "#EDEDEF" : "#8E8E96", flex: "none"}}>{t}</button>))}</div>}
         {cat && !server && <div style={{display: "flex", alignItems: "center", gap: "10px", padding: "0 0 12px"}}><span style={{fontSize: "16px", fontWeight: "600", flex: "1"}}>{CATEGORY_LABEL[cat]}</span><button type="button" onClick={() => setCat("")} style={{border: "0", background: "transparent", color: "#8E8E96", cursor: "pointer", fontFamily: "inherit", fontSize: "13px"}}>{"Show all"}</button></div>}
-        {posts === null && loading && <div aria-busy="true" style={{padding: "40px 0", color: "#8E8E96", fontSize: "14px", borderTop: "1px solid #222226"}}>{"Loading…"}</div>}
-        {!loadError && posts?.length === 0 && <div style={{padding: "40px 0", textAlign: "center", color: "#8E8E96", fontSize: "14px", borderTop: "1px solid #222226"}}>
+        {posts === null && <div aria-busy="true" style={{padding: "40px 0", color: "#8E8E96", fontSize: "14px", borderTop: "1px solid #222226"}}>{"Loading…"}</div>}
+        {posts?.length === 0 && <div style={{padding: "40px 0", textAlign: "center", color: "#8E8E96", fontSize: "14px", borderTop: "1px solid #222226"}}>
           {sort === "following" && !cat ? "Nothing yet from your servers. Post on a server or join one's team to follow it." : `No posts in ${label} yet.`}
           <div style={{marginTop: "12px"}}><button type="button" onClick={() => open(cat || "general")} style={{height: "40px", padding: "0 16px", borderRadius: "10px", border: "0", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", cursor: "pointer", fontFamily: "inherit"}}>{"Write the first one"}</button></div>
         </div>}
         {posts?.map((p) => <PostCard key={p.id} p={p} onChange={update} onDelete={() => remove(p.id)} />)}
-        {loadError && <p role="status">Couldn’t load posts.{" "}
-          {!more && <button type="button" style={chip(false)} onClick={() => void load()}>Try again</button>}
-        </p>}
-        {more && !!posts?.length && <button type="button" disabled={loading} onClick={() => void load(posts[posts.length - 1].at)} style={{margin: "8px 0 24px", height: "40px", borderRadius: "10px", border: "0", background: "#19191C", color: "#EDEDEF", fontSize: "14px", cursor: "pointer", fontFamily: "inherit"}}>{loading ? "Loading…" : loadError ? "Retry loading more" : "Load more"}</button>}
+        {more && posts && <button type="button" onClick={() => load(posts[posts.length - 1].at)} style={{margin: "8px 0 24px", height: "40px", borderRadius: "10px", border: "0", background: "#19191C", color: "#EDEDEF", fontSize: "14px", cursor: "pointer", fontFamily: "inherit"}}>{"Load more"}</button>}
       </div>
       <div className="forum-right" style={{display: "flex", flexDirection: "column", gap: "14px", minWidth: "0"}}>
         {extraSide}
@@ -138,7 +114,7 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
       {showCompose && (
         <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCompose(); }} onKeyDown={(e) => { if (e.key === "Escape") closeCompose(); }}
           className="backdrop" style={{position: "fixed", inset: "0", zIndex: 100, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "10vh 16px 16px", overflowY: "auto"}}>
-          <Composer key={showCompose.category} server={scope ?? undefined} category={canPostIn.includes(showCompose.category) ? showCompose.category : "general"} allowed={canPostIn} startPoll={showCompose.poll} onClose={closeCompose}
+          <Composer key={showCompose.category} server={scope ?? undefined} category={canPostIn.includes(showCompose.category) ? showCompose.category : "general"} allowed={canPostIn} onClose={closeCompose}
             onPosted={(p) => { closeCompose(); setCat(""); setSort("new"); setPosts((ps) => [p, ...(ps ?? []).filter((x) => x.id !== p.id)]); }} />
         </div>)}
     </div>

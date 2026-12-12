@@ -723,12 +723,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
         await env.DB.prepare("UPDATE servers SET link_code = ?, link_expires_at = ? WHERE id = ?").bind(code, now() + 600_000, row.id).run();
         return json({ code, expiresAt: now() + 600_000 });
       }
-      if (!one[2] && method === "GET") {
-        // Linking initializes last_seen_at too. Only a later check-in has a player count.
-        const lastHeartbeatAt = row.last_seen_at !== null && row.connected_at !== null && row.last_seen_at > row.connected_at
-          ? row.last_seen_at : null;
-        return json({ server: { ...publicServer(row), lastHeartbeatAt, lastReportedPlayers: lastHeartbeatAt === null ? null : row.players_online } });
-      }
+      if (!one[2] && method === "GET") return json({ server: publicServer(row) });
       if (!one[2] && method === "PATCH") {
         const b = await body<{ name?: string; accent?: string; logo?: string | null; gameAddress?: string; tags?: string[]; description?: string }>(req);
         const name = b?.name !== undefined ? b.name.trim().slice(0, 32) : row.name;
@@ -759,9 +754,8 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       .first<{ id: string; name: string; owner_id: string; slug: string }>() : null;
     if (!row) return fail(400, "That code is wrong or has expired. Get a new one on playmn.app.");
     const key = "pmk_" + hex(crypto.getRandomValues(new Uint8Array(24)));
-    const linkedAt = now();
-    await env.DB.prepare("UPDATE servers SET link_code = NULL, link_expires_at = NULL, api_key_hash = ?, platform = ?, version = ?, game_address = COALESCE(?, game_address), connected_at = ?, last_seen_at = ?, players_online = 0 WHERE id = ?")
-      .bind(await sha256(key), (b?.platform ?? "").slice(0, 30) || null, (b?.version ?? "").slice(0, 40) || null, (b?.address ?? "").slice(0, 100) || null, linkedAt, linkedAt, row.id).run();
+    await env.DB.prepare("UPDATE servers SET link_code = NULL, link_expires_at = NULL, api_key_hash = ?, platform = ?, version = ?, game_address = COALESCE(?, game_address), connected_at = ?, last_seen_at = ? WHERE id = ?")
+      .bind(await sha256(key), (b?.platform ?? "").slice(0, 30) || null, (b?.version ?? "").slice(0, 40) || null, (b?.address ?? "").slice(0, 100) || null, now(), now(), row.id).run();
     await notify(env, row.owner_id, null, { category: "Servers", title: `${row.name} is connected`, detail: `${(b?.version ?? "Plugin")} linked to Playmn`, link: `/server/${row.slug}` });
     return json({ server: { id: row.id, name: row.name }, apiKey: key });
   }
@@ -771,7 +765,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (!row) return fail(401, "Unknown server key.");
     const b = await body<{ playersOnline?: number; version?: string; players?: string[]; stats?: Record<string, { playtime?: number; blocks?: number; mobs?: number }> }>(req);
     const players = Math.max(0, Math.min(100_000, Math.floor(Number(b?.playersOnline) || 0)));
-    await env.DB.prepare("UPDATE servers SET players_online = ?, last_seen_at = MAX(?, connected_at + 1), version = COALESCE(?, version) WHERE id = ?")
+    await env.DB.prepare("UPDATE servers SET players_online = ?, last_seen_at = ?, version = COALESCE(?, version) WHERE id = ?")
       .bind(players, now(), b?.version?.slice(0, 40) ?? null, row.id).run();
     // Anyone online right now who is network-banned gets kicked by the plugin.
     await saveStats(env, row.id, b?.stats);

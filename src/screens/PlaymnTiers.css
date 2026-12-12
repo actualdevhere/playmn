@@ -1,7 +1,0 @@
-.tier-board-search { box-sizing: border-box; width: min(100%, 320px); min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: #121214; color: #ededef; font: inherit; font-size: 14px; }
-.tier-board-player { color: #ededef; text-decoration: none; overflow-wrap: anywhere; }
-.tier-board-player:hover { text-decoration: underline; }
-@media (max-width: 600px) {
-  .tier-board-podium > div { min-width: 0; text-align: center; overflow-wrap: anywhere; }
-  .tier-board-player { height: auto !important; min-height: 44px; flex-wrap: wrap; }
-}

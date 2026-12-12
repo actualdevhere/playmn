@@ -112,27 +112,21 @@ function statsFrom(me: RealMe): ModeStats {
 }
 
 /**
- * Ladder, your standing and your rating card for a mode.
+ * Ladder, your standing and your rating card for a mode. Real once any ranked match has been played in that mode;
+ * until then the design's sample data (so the pages never look empty).
  */
-export function useRanked(mode: Mode, userId?: string) {
+export function useRanked(mode: Mode) {
   const [d, setD] = useState<RealRanked | null>(null);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     setD(null);
-    setError(false);
-    api<RealRanked>(`/ranked/${mode}`).then((r) => live && setD(r)).catch(() => {
-      if (live) setError(true);
-    });
+    api<RealRanked>(`/ranked/${mode}`).then((r) => live && setD(r)).catch(() => {});
     return () => { live = false; };
-  }, [mode, userId, attempt]);
+  }, [mode]);
   // Real data only: an empty ladder until someone plays ranked in this mode.
   return {
     real: true,
     loaded: !!d,
-    error,
-    retry: () => setAttempt(value => value + 1),
     entries: d?.ladder ?? [],
     me: d?.me ? { place: d.me.place, rating: d.me.rating, tier: d.me.tier, form: d.me.form } : null,
     stats: d?.me && d.me.series.length ? statsFrom(d.me) : null,

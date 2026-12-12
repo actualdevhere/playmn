@@ -78,7 +78,6 @@ export default function App() {
     <BrowserRouter>
       <Suspense fallback={null}>
         <Routes>
-          <Route path="/notifs" element={<Navigate to="/notif-list" replace />} />
           <Route path="/servers" element={<ServersRedirect />} />
           <Route path="/logins" element={<Login />} />
           <Route path="/login" element={<Login />} />
@@ -110,7 +109,7 @@ export default function App() {
               {routes.filter((r) => r.layout === name).map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
             </Route>
           ))}
-          {routes.filter((r) => !r.layout && r.path !== "/notifs").map(({ path, Page }) => <Route key={path} path={path} element={<div className="page-enter"><Page /></div>} />)}
+          {routes.filter((r) => !r.layout).map(({ path, Page }) => <Route key={path} path={path} element={<div className="page-enter"><Page /></div>} />)}
           <Route path="/s/:slug/*" element={<ServerSite />} />
           <Route path="/pages" element={<AllPages />} />
           <Route path="*" element={<AllPages />} />
