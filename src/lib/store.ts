@@ -58,5 +58,11 @@ export function useStored<T>(key: string, init: T) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner, key]);
 
-  return [value, update] as const;
+  const save = async (next: T) => {
+    if (!user) throw new Error("Sign in first.");
+    await api(`/kv/${encodeURIComponent(key)}`, { method: "PUT", body: next });
+    writeLocal(owner, key, next);
+  };
+
+  return [value, update, save] as const;
 }

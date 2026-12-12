@@ -24,7 +24,7 @@ function ago(at: number) {
 
 const listeners = new Set<() => void>();
 /** Ask every notifications view to reload (e.g. after marking read elsewhere). */
-const refreshAll = () => listeners.forEach((fn) => fn());
+export const refreshNotifications = () => listeners.forEach((fn) => fn());
 
 export function useNotifications() {
   const { user } = useSession();
@@ -49,15 +49,15 @@ export function useNotifications() {
   if (user) {
     return {
       items: real,
-      markRead: (id: string) => { setReal((r) => r.map((n) => (n.id === id ? { ...n, unread: false } : n))); api("/notifications/read", { body: { ids: [id] } }).then(refreshAll).catch(() => {}); },
-      markAll: () => { setReal((r) => r.map((n) => ({ ...n, unread: false }))); api("/notifications/read", { body: {} }).then(refreshAll).catch(() => {}); },
+      markRead: (id: string) => { setReal((r) => r.map((n) => (n.id === id ? { ...n, unread: false } : n))); api("/notifications/read", { body: { ids: [id] } }).then(refreshNotifications).catch(() => {}); },
+      markAll: () => { setReal((r) => r.map((n) => ({ ...n, unread: false }))); api("/notifications/read", { body: {} }).then(refreshNotifications).catch(() => {}); },
       demo: false,
     };
   }
   return {
     // Logged out: nothing (the design's sample notifications stay on its own board).
     items: [] as Note[],
-    markRead: (_id: string) => {},
+    markRead: () => {},
     markAll: () => {},
     demo: true,
   };

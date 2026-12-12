@@ -1,7 +1,8 @@
 import type React from "react";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { lazy } from "react";
+import { AccountStanding, GameProfiles, NotificationSettings } from "./screens/AccountSettings";
 import NetworkLayout from "./layouts/NetworkLayout";
 import OwnerLayout from "./layouts/OwnerLayout";
 import CubiqAdminLayout from "./layouts/generated/CubiqAdminLayout";
@@ -73,6 +74,15 @@ function ServersRedirect() {
   return <Navigate to={`/${search}`} replace />;
 }
 
+const accountRoutes = ["/edit-profile", "/security", "/connected", "/skin", "/notifs", "/link-game", "/trust"];
+
+function AccountSettingsGate({ children }: { children: React.ReactNode }) {
+  const { user, loaded } = useSession();
+  const { pathname, search } = useLocation();
+  if (!loaded) return null;
+  return user ? <Fragment key={user.id}>{children}</Fragment> : <Navigate to={loginPath(pathname + search)} replace />;
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -94,7 +104,10 @@ export default function App() {
             <Route path="/server/:slug/store" element={<StorePage />} />
             <Route path="/orders" element={<OrdersPage />} />
             <Route path="/identity" element={<MyProfile />} />
-            {routes.filter((r) => r.layout === "network" && !["/post", "/boards", "/profile-overview"].includes(r.path)).map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
+            <Route path="/notifs" element={<AccountSettingsGate><NotificationSettings /></AccountSettingsGate>} />
+            <Route path="/link-game" element={<AccountSettingsGate><GameProfiles /></AccountSettingsGate>} />
+            <Route path="/trust" element={<AccountSettingsGate><AccountStanding /></AccountSettingsGate>} />
+            {routes.filter((r) => r.layout === "network" && !["/post", "/boards", "/profile-overview"].includes(r.path)).map(({ path, Page }) => <Route key={path} path={path} element={accountRoutes.includes(path) ? <AccountSettingsGate><Page /></AccountSettingsGate> : <Page />} />)}
           </Route>
           <Route element={<OwnerLayout />}>
             <Route path="/owner/store" element={<ToServerAdmin page="store"><OwnerStore /></ToServerAdmin>} />
@@ -109,7 +122,7 @@ export default function App() {
               {routes.filter((r) => r.layout === name).map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
             </Route>
           ))}
-          {routes.filter((r) => !r.layout).map(({ path, Page }) => <Route key={path} path={path} element={<div className="page-enter"><Page /></div>} />)}
+          {routes.filter((r) => !r.layout && !accountRoutes.includes(r.path)).map(({ path, Page }) => <Route key={path} path={path} element={<div className="page-enter"><Page /></div>} />)}
           <Route path="/s/:slug/*" element={<ServerSite />} />
           <Route path="/pages" element={<AllPages />} />
           <Route path="*" element={<AllPages />} />

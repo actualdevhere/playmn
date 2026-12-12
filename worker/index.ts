@@ -374,10 +374,19 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const prof = path.match(/^\/users\/([A-Za-z0-9_]{1,16})$/);
   if (prof && method === "GET") return publicProfile(env, prof[1], user);
 
+  if (path === "/account/standing" && method === "GET") {
+    const denied = needUser(); if (denied) return denied;
+    const row = await env.DB.prepare("SELECT muted_until FROM users WHERE id = ?").bind(user!.id).first<{ muted_until: number | null }>();
+    return json({ mutedUntil: row?.muted_until && row.muted_until > now() ? row.muted_until : null });
+  }
+
   // ---------- Notifications ----------
   if (path === "/notifications" && method === "GET") {
     if (!user) return fail(401, "Sign in first.");
-    const { results } = await env.DB.prepare("SELECT id, category, title, detail, link, created_at, read_at FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 50")
+    const { results } = await env.DB.prepare(`SELECT n.id, n.category, n.title, n.detail, n.link, n.created_at, n.read_at FROM notifications n
+      LEFT JOIN user_kv p ON p.user_id = n.user_id AND p.key = 'notifications:site'
+      WHERE n.user_id = ? AND COALESCE(json_extract(p.value, '$.' || n.category), 1) != 0
+      ORDER BY n.created_at DESC LIMIT 50`)
       .bind(user.id).all<{ id: string; category: string; title: string; detail: string; link: string; created_at: number; read_at: number | null }>();
     return json({ notifications: results.map((n) => ({ id: n.id, category: n.category, title: n.title, detail: n.detail, link: n.link, at: n.created_at, unread: !n.read_at })) });
   }
