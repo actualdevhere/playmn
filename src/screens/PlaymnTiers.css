@@ -1,21 +1,7 @@
-.tier-ladder { display: grid; gap: 18px; padding-top: 24px; min-width: 0; }
-.tier-ladder h1 { margin: 0; font-size: clamp(26px, 5vw, 40px); }
-.tier-modes, .tier-standing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.tier-standing { justify-content: space-between; padding: 12px; border-radius: 10px; background: #141417; }
-.tier-standing a, .tier-player { color: #b7beff; }
-.tier-ladder button, .tier-search input { min-height: 42px; padding: 0 10px; border-radius: 8px; border: 1px solid #303038; background: #151517; color: #ededef; font: inherit; }
-.tier-ladder button { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.tier-ladder button[aria-pressed="true"] { background: #25284b; border-color: #8490ff; }
-.tier-search { display: grid; gap: 6px; max-width: 320px; }
-.tier-search input { min-width: 0; }
-.tier-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 12px; }
-.tier-groups section { min-width: 0; }
-.tier-groups h2 { margin: 0; padding: 8px 0; font-size: 16px; border-bottom: 1px solid #303038; }
-.tier-groups ul { list-style: none; padding: 0; margin: 0; }
-.tier-player { min-height: 44px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px; text-decoration: none; overflow-wrap: anywhere; }
-.tier-player:hover span:nth-child(2) { text-decoration: underline; }
-.tier-player img { image-rendering: pixelated; }
-.tier-leaders { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 0; padding-left: 24px; overflow-wrap: anywhere; }
-.tier-leaders a { color: #b7beff; }
-.tier-leaders span, .tier-groups h2 small { color: #aaaab2; }
-.tier-groups h2 small { font-weight: 400; }
+.tier-board-search { box-sizing: border-box; width: min(100%, 320px); min-height: 38px; padding: 0 12px; border: 0; border-radius: 10px; background: #121214; color: #ededef; font: inherit; font-size: 14px; }
+.tier-board-player { color: #ededef; text-decoration: none; overflow-wrap: anywhere; }
+.tier-board-player:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .tier-board-podium > div { min-width: 0; text-align: center; overflow-wrap: anywhere; }
+  .tier-board-player { height: auto !important; min-height: 44px; flex-wrap: wrap; }
+}
