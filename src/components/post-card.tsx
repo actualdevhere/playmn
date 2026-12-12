@@ -1,6 +1,7 @@
 // A forum post, in the feed's design styles (author row, server chip, title line, pictures, poll, reactions, replies, share).
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { PostImageViewer } from "./post-image-viewer";
 import { FEED_ICONS } from "./feed-icons";
 import { ReportButton } from "./report-button";
 import { Reaction, ShareButton } from "./social";
@@ -43,6 +44,11 @@ export function PostCard({ p, onChange, onDelete, full = false, style }: { p: Ap
   const body = rest.join("\n").trim();
   const patch = (b: { pinned?: boolean; locked?: boolean }) => api<{ post: ApiPost }>(`/posts/${p.id}`, { method: "PATCH", body: b }).then((r) => onChange?.(r.post)).catch(() => {});
   const del = () => { if (confirm(p.mine ? "Delete your post?" : "Delete this post for everyone?")) api(`/posts/${p.id}`, { method: "DELETE" }).then(() => onDelete?.()).catch(() => {}); };
+  const [picture, setPicture] = useState<number | null>(null);
+  const pictureTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (picture === null) pictureTrigger.current?.focus();
+  }, [picture]);
   const href = `/p/${p.id}`;
   return (
     <article style={{padding: "16px 0", background: "transparent", display: "flex", flexDirection: "column", gap: "14px", borderRadius: "0", borderTop: "1px solid #222226", ...style}}>
@@ -76,18 +82,19 @@ export function PostCard({ p, onChange, onDelete, full = false, style }: { p: Ap
             const preview = <img alt="" src={src} style={full && p.images.length === 1
               ? {width: "100%", display: "block", maxHeight: "560px", objectFit: "contain", background: "#0A0A0B"}
               : {position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />;
-            return remaining > 0 ? (
-              <Link key={i} to={href} aria-label={`View all ${p.images.length} pictures`} style={tileStyle}>
+            return (
+              <button key={i} type="button" onClick={event => { pictureTrigger.current = event.currentTarget; setPicture(i); }} aria-label={remaining > 0
+                ? `View all ${p.images.length} pictures` : `Open picture ${i + 1} of ${p.images.length}`}
+                style={{...tileStyle, padding: 0, border: 0, background: "transparent", cursor: "zoom-in"}}>
                 {preview}
-                <span aria-hidden="true" style={{position: "absolute", inset: 0, background: "rgba(10,10,11,.6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#EDEDEF", fontSize: "18px", fontWeight: 700}}>
+                {remaining > 0 && <span aria-hidden="true" style={{position: "absolute", inset: 0, background: "rgba(10,10,11,.6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#EDEDEF", fontSize: "18px", fontWeight: 700}}>
                   {FEED_ICONS.Plus}{remaining}
-                </span>
-              </Link>
-            ) : (
-              <a key={i} href={src} target="_blank" rel="noopener noreferrer" aria-label={`Open picture ${i + 1} of ${p.images.length}`} style={tileStyle}>{preview}</a>
+                </span>}
+              </button>
             );
           })}
         </div>)}
+      {picture !== null && p.images[picture] && <PostImageViewer images={p.images} index={picture} onSelect={setPicture} onClose={() => setPicture(null)} />}
       {p.poll && <Poll id={p.id} options={p.poll} />}
       <div style={{display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap"}}>
         <Reaction id={`${p.id}:diamond`} base={0} label="Diamond" icon={pix("/blob/18abe6a5f97f1a13a3b879dd38224ed7.png")} style={chip} />
