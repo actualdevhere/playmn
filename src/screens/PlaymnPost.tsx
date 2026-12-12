@@ -5,6 +5,7 @@ import { PostCard } from "../components/post-card";
 import { ReportButton } from "../components/report-button";
 import { Reaction } from "../components/social";
 import { ago, type ApiPost, type ApiReply } from "../data/posts";
+import { FEED_ICONS } from "../components/feed-icons";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
 import { loginPath, useSession } from "../lib/session";
@@ -57,7 +58,7 @@ export default function PlaymnPost() {
   return (
     <div style={{maxWidth: "880px", paddingTop: "16px"}}>
       <div style={{display: "flex", alignItems: "center", gap: "8px", fontSize: "13px", color: "#8E8E96", paddingBottom: "8px"}}>
-        <Link to={post.server ? `/s/${post.server.slug}/forum` : "/feed"} style={{color: "#8E8E96", textDecoration: "none"}}>{`← ${post.server ? `${post.server.name} forum` : "Forum"}`}</Link>
+        <Link to={post.server ? `/s/${post.server.slug}/forum` : "/feed"} style={{color: "#8E8E96", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "4px"}}>{FEED_ICONS.Back}{post.server ? `${post.server.name} forum` : "Forum"}</Link>
       </div>
       <div style={{display: "flex", flexDirection: "column", gap: "0"}}>
         <PostCard p={post} full onChange={setPost} onDelete={() => navigate(post.server ? `/s/${post.server.slug}/forum` : "/feed")} />
@@ -65,7 +66,7 @@ export default function PlaymnPost() {
         <div style={{display: "flex", flexDirection: "column", gap: "0"}}>
           {replies.map((r) => <Reply key={r.id} r={r} onReply={() => { setDraft(`@${r.author} `); input.current?.focus(); }} onDelete={() => { setReplies(replies.filter((x) => x.id !== r.id)); api(`/replies/${r.id}`, { method: "DELETE" }).catch(() => {}); }} />)}
         </div>
-        {post.locked ? <div style={{padding: "16px 0", borderTop: "1px solid #222226", fontSize: "14px", color: "#8E8E96"}}>{"🔒 This thread is locked. No new replies."}</div>
+        {post.locked ? <div style={{padding: "16px 0", borderTop: "1px solid #222226", fontSize: "14px", color: "#8E8E96", display: "flex", alignItems: "center", gap: "6px"}}>{FEED_ICONS.Lock}{"This thread is locked. No new replies."}</div>
           : <div style={{padding: "14px 0", background: "transparent", display: "flex", alignItems: "center", gap: "12px", borderRadius: "0", borderTop: "1px solid #222226"}}>
             <img alt="" height="32" src={avatar(user?.avatar).src} style={{width: "32px", height: "32px", flex: "none", borderRadius: "4px", ...avatar(user?.avatar).style}} width="32" />
             <input ref={input} className="design-input" aria-label="Write a reply" placeholder={user ? "Write a reply… use @ to mention" : "Log in to reply"} value={draft} maxLength={2000} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") send(); }} style={{flex: "1", height: "42px", padding: "0 14px", borderRadius: "12px", background: "#0A0A0B", display: "flex", alignItems: "center", fontSize: "14px", color: "#EDEDEF", border: "0", outline: "0", fontFamily: "inherit", minWidth: "0"}} />

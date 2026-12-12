@@ -66,12 +66,27 @@ export function PostCard({ p, onChange, onDelete, full = false, style }: { p: Ap
         : <Link to={href} style={{fontSize: "17px", fontWeight: "700", lineHeight: "1.35", color: "#EDEDEF", textDecoration: "none", overflowWrap: "anywhere"}}>{title}</Link>)}
       {body && <div style={{fontSize: "15px", lineHeight: "1.55", color: "#C9C9D1", whiteSpace: "pre-wrap", overflowWrap: "anywhere", ...(full ? {} : { display: "-webkit-box", WebkitLineClamp: 4, WebkitBoxOrient: "vertical", overflow: "hidden" })}}>{body}</div>}
       {p.images.length > 0 && (
-        <div style={{display: "grid", gridTemplateColumns: `repeat(${Math.min(p.images.length, 2)}, 1fr)`, gap: "6px", height: full && p.images.length === 1 ? "auto" : "260px"}}>
-          {(full ? p.images : p.images.slice(0, 2)).map((src, i) => (
-            <a key={i} href={src} target="_blank" rel="noopener noreferrer" style={{position: "relative", borderRadius: "12px", overflow: "hidden", display: "block", minHeight: full && p.images.length === 1 ? "0" : "100%"}}>
-              <img alt="" src={src} style={full && p.images.length === 1 ? {width: "100%", display: "block", maxHeight: "560px", objectFit: "contain", background: "#0A0A0B"} : {position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />
-              {!full && i === 1 && p.images.length > 2 && <div style={{position: "absolute", inset: "0", background: "rgba(10,10,11,.6)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "18px", fontWeight: "700"}}>{`+${p.images.length - 2}`}</div>}
-            </a>))}
+        <div style={{display: "grid", gridTemplateColumns: `repeat(${Math.min(p.images.length, 2)}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)", gap: "6px", height: full && p.images.length === 1 ? "auto" : "260px"}}>
+          {(full ? p.images : p.images.slice(0, 2)).map((src, i) => {
+            const remaining = !full && i === 1 ? p.images.length - 2 : 0;
+            const tileStyle: CSSProperties = {
+              position: "relative", borderRadius: "12px", overflow: "hidden", display: "block",
+              gridColumn: full && p.images.length === 3 && i === 2 ? "1 / -1" : undefined,
+            };
+            const preview = <img alt="" src={src} style={full && p.images.length === 1
+              ? {width: "100%", display: "block", maxHeight: "560px", objectFit: "contain", background: "#0A0A0B"}
+              : {position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} />;
+            return remaining > 0 ? (
+              <Link key={i} to={href} aria-label={`View all ${p.images.length} pictures`} style={tileStyle}>
+                {preview}
+                <span aria-hidden="true" style={{position: "absolute", inset: 0, background: "rgba(10,10,11,.6)", display: "flex", alignItems: "center", justifyContent: "center", color: "#EDEDEF", fontSize: "18px", fontWeight: 700}}>
+                  {FEED_ICONS.Plus}{remaining}
+                </span>
+              </Link>
+            ) : (
+              <a key={i} href={src} target="_blank" rel="noopener noreferrer" aria-label={`Open picture ${i + 1} of ${p.images.length}`} style={tileStyle}>{preview}</a>
+            );
+          })}
         </div>)}
       {p.poll && <Poll id={p.id} options={p.poll} />}
       <div style={{display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap"}}>

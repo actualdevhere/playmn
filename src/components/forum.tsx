@@ -74,7 +74,7 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
         </>}
       </aside>}
       <div style={{display: "flex", flexDirection: "column", gap: "0", minWidth: "0"}}>
-        {filter && <div style={{display: "flex", alignItems: "center", gap: "10px", padding: "0 0 14px", fontSize: "14px"}}><ServerMark s={filter} size={28} /><b style={{flex: "1"}}>{filter.name}</b><Link to={`/s/${filter.slug}/forum`} style={{fontSize: "13px"}}>{"Open server forum ↗"}</Link></div>}
+        {filter && <div style={{display: "flex", alignItems: "center", gap: "10px", padding: "0 0 14px", fontSize: "14px"}}><ServerMark s={filter} size={28} /><b style={{flex: "1"}}>{filter.name}</b><Link to={`/s/${filter.slug}/forum`} style={{fontSize: "13px", display: "inline-flex", alignItems: "center", gap: "4px"}}>{"Open server forum"}{FEED_ICONS.External}</Link></div>}
         <div style={{padding: "14px 0", display: "flex", alignItems: "center", gap: "12px", borderTop: "1px solid #222226"}}>
           <img alt="" height="36" src={me.src} style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...me.style}} width="36" />
           <button type="button" onClick={() => open(cat || "general")} style={{flex: "1", minWidth: "0", height: "42px", padding: "0 14px", borderRadius: "12px", background: "#0A0A0B", display: "flex", alignItems: "center", fontSize: "14px", color: "#8E8E96", border: "0", cursor: "pointer", fontFamily: "inherit", textAlign: "left", overflow: "hidden", whiteSpace: "nowrap"}}>{scope ? `Post to ${scope.name}…` : "Share something with the network…"}</button>

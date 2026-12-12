@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Select } from "./select";
 import { CATEGORY_LABEL, type ApiPost, type Attach } from "../data/posts";
+import { FEED_ICONS } from "./feed-icons";
 import { api } from "../lib/api";
 import { avatar } from "../lib/avatar";
 import { loginPath, useSession } from "../lib/session";
@@ -35,7 +36,7 @@ export function Composer({ server: fixedServer, category: startCategory = "gener
   const pollOk = attach !== "poll" || options.filter((o) => o.trim()).length >= 2;
   const canPost = !busy && !uploading && pollOk && (text.trim().length > 0 || images.length > 0 || (attach === "lfg" && !!lfgLine));
   const addMedia = () => {
-    if (images.length >= 4) return;
+    if (images.length >= 4 || uploading) return;
     const input = document.createElement("input");
     input.type = "file"; input.accept = "image/png,image/jpeg,image/webp"; input.multiple = true;
     input.onchange = async () => {
@@ -72,13 +73,13 @@ export function Composer({ server: fixedServer, category: startCategory = "gener
             {attach !== "lfg" && <span style={pill}>{CATEGORY_LABEL[category] ?? "General"}<svg width="12" height="12" viewBox="0 0 24 24" fill="#8E8E96" style={{color: "#8E8E96", flex: "none"}} aria-hidden="true"><path d="M12 4v15M6 13.5l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" /></svg><Select overlay aria-label="Category" value={category} onChange={setCategory} options={cats.map(([value, label]) => ({ value, label }))} /></span>}
           </div>
           <textarea autoFocus className="design-input" aria-label="Post text" placeholder={attach === "poll" ? "Ask a question…" : attach === "lfg" ? "What are you playing?" : "What's happening?"} value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} rows={Math.min(10, text.split("\n").length)} style={{minHeight: "40px", fontSize: "17px", lineHeight: "1.5", color: "#EDEDEF", border: "0", outline: "0", background: "transparent", resize: "none", fontFamily: "inherit", width: "100%", display: "block"}} />
-          {images.length > 0 && <div style={{display: "grid", gridTemplateColumns: images.length === 1 ? "1fr" : "1fr 1fr", gap: "6px", height: "170px"}}>{images.map((src, i) => (
-            <div key={src} style={{position: "relative", borderRadius: "12px", overflow: "hidden"}}><img src={src} alt="" aria-hidden="true" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} /><button type="button" aria-label="Remove picture" onClick={() => setImages(images.filter((_, j) => j !== i))} style={removeBtn}><svg style={{transform: "rotate(45deg)"}} width="12" height="12" viewBox="0 0 24 24" fill="#8E8E96" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg></button></div>))}</div>}
+          {images.length > 0 && <div style={{display: "grid", gridTemplateColumns: `repeat(${Math.min(images.length, 2)}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)", gap: "6px", height: "170px"}}>{images.map((src, i) => (
+            <div key={i} style={{position: "relative", borderRadius: "12px", overflow: "hidden", gridColumn: images.length === 3 && i === 2 ? "1 / -1" : undefined}}><img src={src} alt="" aria-hidden="true" style={{position: "absolute", inset: "0", width: "100%", height: "100%", objectFit: "cover"}} /><button type="button" aria-label="Remove picture" onClick={() => setImages(images.filter((_, j) => j !== i))} style={removeBtn}><svg style={{transform: "rotate(45deg)"}} width="12" height="12" viewBox="0 0 24 24" fill="#8E8E96" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg></button></div>))}</div>}
           {attach === "poll" && <div style={{position: "relative", padding: "14px", borderRadius: "14px", background: "#19191C", display: "flex", flexDirection: "column", gap: "8px"}}>
             <button type="button" aria-label="Remove poll" onClick={() => setAttach(null)} style={removeBtn}><svg style={{transform: "rotate(45deg)"}} width="12" height="12" viewBox="0 0 24 24" fill="#8E8E96" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg></button>
             <span style={{fontSize: "14px", fontWeight: "600"}}>{"Poll"}</span>
             {options.map((o, i) => <input key={i} className="design-input" aria-label={`Option ${i + 1}`} placeholder={`Option ${i + 1}`} value={o} maxLength={60} onChange={(e) => setOptions(options.map((x, j) => (j === i ? e.target.value : x)))} style={{...field, width: "100%", boxSizing: "border-box"}} />)}
-            {options.length < 4 && <button type="button" onClick={() => setOptions([...options, ""])} style={{...tool, alignSelf: "flex-start", padding: "0"}}>{"+ Add option"}</button>}
+            {options.length < 4 && <button type="button" onClick={() => setOptions([...options, ""])} style={{...tool, alignSelf: "flex-start", padding: "0"}}>{FEED_ICONS.Plus}{"Add option"}</button>}
           </div>}
           {attach === "lfg" && <><div style={{position: "relative", padding: "14px", borderRadius: "14px", background: "#19191C", display: "flex", flexDirection: "column", gap: "10px"}}>
             <button type="button" aria-label="Remove LFG" onClick={() => setAttach(null)} style={removeBtn}><svg style={{transform: "rotate(45deg)"}} width="12" height="12" viewBox="0 0 24 24" fill="#8E8E96" aria-hidden="true"><path d="M12 4v16M4 12h16" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg></button>
