@@ -1,38 +1,64 @@
-// Tier lists per mode. Started from the generated design page; keeps its exact styles.
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { TierBadge } from "../components/tier-badge";
-import { MODES, TIER_COLOR, TIER_MIN, byTier, useRanked, type Mode } from "../data/ranked";
-import { useSession } from "../lib/session";
-
-const AVATAR = "/blob/b10fc9c45160663da0fe5cef7fd93fa4.png";
-const MONO = "'JetBrains Mono', ui-monospace, monospace";
+import { MODES, TIER_MIN, byTier, useRanked, type Mode } from "../data/ranked";
+import { loginPath, useSession } from "../lib/session";
+import "./PlaymnTiers.css";
 
 export default function PlaymnTiers() {
-  const [mode, setMode] = useState<Mode>("Sword");
-  const icon = MODES.find((m) => m.id === mode)!.icon;
-  const { user } = useSession();
-  const { real, entries, me, loaded } = useRanked(mode);
-  const podium = [{ e: entries[1], place: 2 }, { e: entries[0], place: 1 }, { e: entries[2], place: 3 }].filter((p) => p.e);
-  const columns = byTier(entries);
-  // Real ladders show each player's skin; the design's sample shows Steve.
-  const face = (name: string, size: number) => (real ? `https://mc-heads.net/avatar/${encodeURIComponent(name)}/${size}` : AVATAR);
+  const [params, setParams] = useSearchParams();
+  const selected = params.get("mode")?.toLowerCase();
+  const mode = MODES.find(option => option.id.toLowerCase() === selected)?.id ?? "Sword";
+  return <TierLadder key={mode} mode={mode} onMode={value => setParams({mode: value.toLowerCase()})} />;
+}
+
+function TierLadder({ mode, onMode }: { mode: Mode; onMode: (mode: Mode) => void }) {
+  const [query, setQuery] = useState("");
+  const { user, loaded: sessionLoaded } = useSession();
+  const { entries, me, loaded, error, retry } = useRanked(mode, user?.id);
+  const search = query.trim().toLowerCase();
+  const shown = entries.filter(entry => entry.name.toLowerCase().includes(search));
+  const groups = byTier(shown);
+
   return (
-    <>
-      <div style={{display: "flex", flexDirection: "column", gap: "40px", paddingTop: "16px"}}><section style={{paddingTop: "24px", display: "flex", flexDirection: "column", gap: "20px"}}><div style={{display: "flex", alignItems: "center", gap: "14px"}}><h1 style={{margin: "0", flex: "1", fontSize: "40px", letterSpacing: "-0.02em", display: "flex", alignItems: "center", gap: "14px"}}><img src={icon} alt="" aria-hidden="true" width="40" height="40" style={{width: "40px", height: "40px", flex: "none", imageRendering: "pixelated"}} />{mode} tiers</h1><span style={{height: "38px", padding: "0 14px", borderRadius: "10px", background: "#121214", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px"}}><img src="/blob/6f3871242fbb5f4377a05476a767c4b9.png" alt="" aria-hidden="true" width="18" height="18" style={{width: "18px", height: "18px", flex: "none", imageRendering: "pixelated"}} />{"Season 3"}<svg width="14" height="14" viewBox="0 0 24 24" fill="#8E8E96" style={{color: "#8E8E96", flex: "none"}} aria-hidden="true"><path d="M12 4v15M6 13.5l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span></div><div role="tablist" aria-label="Mode" style={{display: "flex", gap: "6px"}}>{MODES.map((m) => (
-          <button key={m.id} type="button" role="tab" aria-selected={mode === m.id} onClick={() => setMode(m.id)} style={{height: "38px", padding: "0 16px", borderRadius: "10px", fontSize: "14px", display: "flex", alignItems: "center", gap: "8px", border: "0", cursor: "pointer", background: mode === m.id ? "#222226" : "#121214", color: mode === m.id ? "#EDEDEF" : "#8E8E96"}}><img src={m.icon} alt="" aria-hidden="true" width="20" height="20" style={{width: "20px", height: "20px", flex: "none", imageRendering: "pixelated"}} />{m.id}</button>
-        ))}</div></section>
-      {loaded && entries.length === 0 && <div style={{padding: "28px", borderRadius: "16px", background: "#121214", textAlign: "center", fontSize: "14px", color: "#8E8E96"}}>{`No one has a ${mode === "Overall" ? "" : `${mode} `}tier yet. Ranked games on Playmn ranked servers fill this in.`}</div>}
-      <div style={{display: "flex", justifyContent: "center", alignItems: "flex-end", gap: "14px", paddingTop: "8px"}}>{podium.map(({ e, place }) => (
-        <div key={place} style={{width: "180px", display: "flex", flexDirection: "column", alignItems: "center", gap: "10px"}}><img src={face(e.name, place === 1 ? 72 : 56)} alt="" width={place === 1 ? "72" : "56"} height={place === 1 ? "72" : "56"} style={{width: place === 1 ? "72px" : "56px", height: place === 1 ? "72px" : "56px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} /><span style={{fontSize: "16px", fontWeight: "700"}}>{e.name}</span><span style={{display: "flex", alignItems: "center", gap: "6px"}}><TierBadge tier={e.tier} /><span style={{fontSize: "13px", color: "#8E8E96", fontFamily: MONO}}>{e.rating.toLocaleString("en-US")}</span></span><div style={{width: "100%", height: place === 1 ? "150px" : place === 2 ? "110px" : "80px", borderRadius: "14px 14px 0 0", background: place === 1 ? "#4F5BEA" : "#19191C", display: "flex", justifyContent: "center", paddingTop: "14px", boxSizing: "border-box", fontSize: "30px", fontWeight: "800"}}>{place}</div></div>
-      ))}</div>
-      <div style={{padding: "16px 22px", borderRadius: "16px", background: "#121214", boxShadow: "inset 0 0 0 1px #4F5BEA55", display: "flex", alignItems: "center", gap: "16px"}}>{me ? <><span style={{fontSize: "15px", fontWeight: "800", color: "#8E8E96"}}>#{me.place}</span><img src={real ? face(user?.name ?? "Steve", 36) : AVATAR} alt="" width="36" height="36" style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} /><div style={{flex: "1"}}><div style={{fontWeight: "500"}}>{real ? `You · ${user?.name}` : "You · Steve"}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{mode} · {me.form}</div></div><span style={{fontSize: "15px", fontWeight: "700", fontFamily: MONO}}>{me.rating.toLocaleString("en-US")}</span><TierBadge tier={me.tier} /></>
-  : <div style={{flex: "1"}}><div style={{fontWeight: "500"}}>{user ? `No ${mode} tier yet` : "Log in to see your tier"}</div><div style={{marginTop: "3px", fontSize: "13px", color: "#8E8E96"}}>{"Play a ranked match on any ranked server. Everyone starts at 1,000 (HT5)."}</div></div>}<Link style={{height: "44px", padding: "0 18px", borderRadius: "10px", background: "#4F5BEA", color: "#FFF", fontSize: "14px", fontWeight: "600", textDecoration: "none", display: "inline-flex", alignItems: "center", gap: "8px"}} to="/ranked">{"Play ranked"}</Link></div>
-      <div style={{display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: "12px"}}>{columns.map((col, i) => (
-        <div key={i}><div style={{height: "52px", padding: "0 4px", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: `2px solid ${TIER_COLOR[i]}`}}><span style={{fontSize: "15px", fontWeight: "700"}}>Tier {i + 1}</span><span style={{fontSize: "12px", color: "#8E8E96", fontFamily: MONO}}>{TIER_MIN[i]}</span></div><div style={{padding: "8px"}}>{col.map((e) => (
-          <div key={e.name} style={{height: "44px", padding: "0 8px", display: "flex", alignItems: "center", gap: "10px", fontSize: "14px"}}><img src={face(e.name, 26)} alt="" width="26" height="26" style={{width: "26px", height: "26px", flex: "none", borderRadius: "4px", imageRendering: "pixelated"}} /><span style={{flex: "1"}}>{e.name}</span><span style={{fontSize: "12px", color: "#8E8E96", fontFamily: MONO}}>{e.rating.toLocaleString("en-US")}</span><TierBadge tier={e.tier} /></div>
-        ))}</div></div>
-      ))}</div><span style={{fontSize: "13px", color: "#8E8E96"}}>{"Tiers update after every ranked match. No testers."}</span></div>{" "}
-    </>
+    <main className="tier-ladder">
+      <h1>{mode} tiers</h1>
+      <div className="tier-modes" role="group" aria-label="Mode">
+        {MODES.map(option => <button key={option.id} type="button" aria-pressed={mode === option.id}
+          onClick={() => onMode(option.id)}><img src={option.icon} alt="" width="20" height="20" />{option.id}</button>)}
+      </div>
+      <div className="tier-standing">
+        {me ? <span>Your rank <strong>#{me.place}</strong> · {me.rating.toLocaleString()} <TierBadge tier={me.tier} /></span> :
+          loaded && sessionLoaded && (user ? <span>You’re unranked in {mode}.</span> : <Link to={loginPath()}>Log in to see your tier</Link>)}
+        <Link to={mode === "Overall" ? "/ranked" : `/ranked?mode=${mode.toLowerCase()}`}>Play ranked</Link>
+      </div>
+      {error ? <p role="status">Couldn’t load this ladder. <button type="button" onClick={retry}>Try again</button></p> :
+        !loaded ? <p role="status">Loading ladder…</p> :
+        entries.length === 0 ? <p role="status">No players ranked in {mode} yet.</p> : <>
+          {!search && <ol className="tier-leaders" aria-label="Top players">
+            {entries.slice(0, 3).map(entry => <li key={entry.name}>
+              <Link to={`/u/${encodeURIComponent(entry.name)}`}>{entry.name}</Link> <span>{entry.rating.toLocaleString()}</span>
+            </li>)}
+          </ol>}
+          <label className="tier-search">Find a player
+            <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Minecraft name" />
+          </label>
+          {shown.length === 0 ? <p role="status">No players match your search.</p> : (
+            <div className="tier-groups">
+              {groups.map((group, index) => group.length > 0 && <section key={index} aria-label={`Tier ${index + 1}`}>
+                <h2>Tier {index + 1} <small>{TIER_MIN[index]}</small></h2>
+                <ul>{group.map(entry => <li key={entry.name}>
+                  <Link to={`/u/${encodeURIComponent(entry.name)}`} className="tier-player">
+                    <img src={`https://mc-heads.net/avatar/${encodeURIComponent(entry.name)}/26`} alt="" width="26" height="26" loading="lazy" />
+                    <span>{entry.name}</span>
+                    <span>{entry.rating.toLocaleString()}</span>
+                    <TierBadge tier={entry.tier} />
+                  </Link>
+                </li>)}</ul>
+              </section>)}
+            </div>
+          )}
+        </>}
+    </main>
   );
 }
