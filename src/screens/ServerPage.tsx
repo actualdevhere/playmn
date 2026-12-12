@@ -95,6 +95,7 @@ function ServerDetails({ slug }: { slug: string }) {
         </div>
         <nav className="server-detail-links" aria-label="Server links">
           <Link className="server-detail-action" to={`/s/${server.slug}`}>Website</Link>
+          <Link className="server-detail-action" to={`/s/${server.slug}/join`}>How to join</Link>
           <Link className="server-detail-action" to={`/s/${server.slug}/rules`}>Rules</Link>
           <Link className="server-detail-action" to={`/server/${server.slug}/store`}>Store</Link>
         </nav>

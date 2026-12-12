@@ -37,6 +37,7 @@ function Badge({ n }: { n: number }) {
 function Notifications() {
   const { open, setOpen, ref } = useDropdown();
   const { items, markRead, markAll } = useNotifications();
+  const [markError, setMarkError] = useState(false);
   const unread = items.filter((n) => n.unread);
   return (
     <div ref={ref} style={{position: "relative"}}>
@@ -46,7 +47,11 @@ function Notifications() {
       </button>
       {open && (
         <div role="dialog" aria-label="Notifications" className="pop" style={{...menu, width: "380px"}}>
-          <div style={{height: "52px", padding: "0 18px", display: "flex", alignItems: "center", fontSize: "15px", fontWeight: "700"}}><span style={{flex: "1"}}>Notifications</span><button type="button" onClick={markAll} style={{fontSize: "13px", fontWeight: "400", color: "#4F5BEA", border: "0", background: "transparent", padding: "0", cursor: "pointer"}}>Mark all read</button></div>
+          <div style={{height: "52px", padding: "0 18px", display: "flex", alignItems: "center", fontSize: "15px", fontWeight: "700"}}><span style={{flex: "1"}}>Notifications</span><button type="button" disabled={unread.length === 0} onClick={() => {
+            setMarkError(false);
+            void markAll().catch(() => setMarkError(true));
+          }} style={{fontSize: "13px", fontWeight: "400", color: "#4F5BEA", border: "0", background: "transparent", padding: "0", cursor: "pointer"}}>Mark all read</button></div>
+          {markError && <p role="status" style={{padding: "0 18px"}}>Couldn’t mark notifications as read.</p>}
           {items.length === 0 && <div style={{padding: "18px", borderTop: "1px solid #222226", fontSize: "13px", color: "#8E8E96"}}>Nothing yet. Replies, reactions and mentions show up here.</div>}
           {items.slice(0, 5).map((n) => {
             const isUnread = n.unread;
