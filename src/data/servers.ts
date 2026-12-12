@@ -43,7 +43,7 @@ export type ApiServer = { id: string; name: string; slug: string; accent: string
 /** Connected servers from the API, shaped like list entries. */
 export async function loadRealServers(): Promise<Server[]> {
   const r = await fetch("/api/servers");
-  if (!r.ok) return [];
+  if (!r.ok) throw new Error("Couldn’t load servers.");
   const { servers } = (await r.json()) as { servers: ApiServer[] };
   return servers.map((s, i) => ({
     name: s.name, logo: s.logo ?? undefined, accent: s.accent,
