@@ -31,7 +31,7 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
   const [filter, setFilter] = useState<ForumServer | null>(null); // network feed: show one server's posts
   const [posts, setPosts] = useState<ApiPost[] | null>(null);
   const [more, setMore] = useState(false);
-  const [compose, setCompose] = useState<{ category: string } | null>(null);
+  const [compose, setCompose] = useState<{ category: string; poll?: boolean } | null>(null);
   const [servers, setServers] = useState<{ mine: ForumServer[]; active: ForumServer[] }>({ mine: [], active: [] });
   const [trending, setTrending] = useState<ApiPost[]>([]);
   const [lfg, setLfg] = useState<ApiPost[]>([]);
@@ -49,7 +49,7 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
     api<{ posts: ApiPost[] }>(`/posts?${q({ category: "lfg" })}`).then((r) => setLfg(r.posts.filter((p) => Date.now() - p.at < 2 * 864e5).slice(0, 3))).catch(() => {});
   }, [q, user]);
   useEffect(() => { if (!server) api<typeof servers>("/posts/servers").then(setServers).catch(() => {}); }, [server, user]);
-  const open = (category = "general") => { if (!user) { navigate(loginPath()); return; } setCompose({ category }); };
+  const open = (category = "general", poll = false) => { if (!user) { navigate(loginPath()); return; } setCompose({ category, poll }); };
   const showCompose = compose ?? (composeOpen ? { category: "general" } : null);
   const closeCompose = () => { setCompose(null); onCloseCompose?.(); };
   const update = (p: ApiPost) => setPosts((ps) => ps?.map((x) => (x.id === p.id ? p : x)) ?? ps);
@@ -78,7 +78,7 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
         <div style={{padding: "14px 0", display: "flex", alignItems: "center", gap: "12px", borderTop: "1px solid #222226"}}>
           <img alt="" height="36" src={me.src} style={{width: "36px", height: "36px", flex: "none", borderRadius: "4px", ...me.style}} width="36" />
           <button type="button" onClick={() => open(cat || "general")} style={{flex: "1", minWidth: "0", height: "42px", padding: "0 14px", borderRadius: "12px", background: "#0A0A0B", display: "flex", alignItems: "center", fontSize: "14px", color: "#8E8E96", border: "0", cursor: "pointer", fontFamily: "inherit", textAlign: "left", overflow: "hidden", whiteSpace: "nowrap"}}>{scope ? `Post to ${scope.name}…` : "Share something with the network…"}</button>
-          <button type="button" aria-label="New poll" title="Poll" onClick={() => open("general")} style={quick}>{FEED_ICONS.Newpoll}</button>
+          <button type="button" aria-label="New poll" title="Poll" onClick={() => open("general", true)} style={quick}>{FEED_ICONS.Newpoll}</button>
           {canPostIn.includes("lfg") && <button type="button" aria-label="Looking for group" title="LFG" onClick={() => open("lfg")} style={quick}>{FEED_ICONS.Newlfg}</button>}
         </div>
         {server && <div role="tablist" aria-label="Categories" style={{display: "flex", flexWrap: "wrap", gap: "6px", padding: "0 0 14px"}}>
@@ -114,7 +114,7 @@ export function Forum({ server, side: extraSide, composeOpen, onCloseCompose, ca
       {showCompose && (
         <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) closeCompose(); }} onKeyDown={(e) => { if (e.key === "Escape") closeCompose(); }}
           className="backdrop" style={{position: "fixed", inset: "0", zIndex: 100, background: "rgba(0,0,0,.6)", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "10vh 16px 16px", overflowY: "auto"}}>
-          <Composer key={showCompose.category} server={scope ?? undefined} category={canPostIn.includes(showCompose.category) ? showCompose.category : "general"} allowed={canPostIn} onClose={closeCompose}
+          <Composer key={showCompose.category} server={scope ?? undefined} category={canPostIn.includes(showCompose.category) ? showCompose.category : "general"} allowed={canPostIn} startWithPoll={showCompose.poll} onClose={closeCompose}
             onPosted={(p) => { closeCompose(); setCat(""); setSort("new"); setPosts((ps) => [p, ...(ps ?? []).filter((x) => x.id !== p.id)]); }} />
         </div>)}
     </div>
