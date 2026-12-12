@@ -1,0 +1,11 @@
+.dm-layout { display: grid; grid-template-columns: minmax(220px, 29%) minmax(0, 1fr); gap: 20px; height: min(720px, calc(100dvh - 100px)); min-height: 440px; padding-top: 16px; }
+.dm-inbox, .dm-conversation { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.dm-inbox { gap: 8px; }
+.dm-conversation { gap: 12px; padding: 16px; border-radius: 16px; background: #141417; }
+.dm-back { align-self: flex-start; min-height: 40px; border: 0; border-radius: 8px; padding: 0 12px; color: #ededef; background: #25252a; cursor: pointer; }
+.dm-layout button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 700px) {
+  .dm-layout { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 130px); min-height: 360px; }
+  .dm-layout[data-view="conversation"] .dm-inbox, .dm-layout[data-view="inbox"] .dm-conversation { display: none; }
+  .dm-conversation { padding: 12px; }
+}
